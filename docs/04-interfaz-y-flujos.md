@@ -12,6 +12,9 @@
 | `inventory.tsx` | Implementa alta, edición, historial y baja de equipos. |
 | `loans.tsx` | Registra préstamos y devoluciones. |
 | `support.tsx` | Implementa alta y seguimiento de tickets y reparaciones. |
+| `portal.tsx` | Muestra exclusivamente las solicitudes propias y permite crear tickets. |
+| `ticket-detail.tsx` | Presenta clasificación, asignación, estados, plazos e historial de cada ticket. |
+| `ticket-thread.tsx` | Conecta la conversación por WebSocket y pagina sus mensajes. |
 | `costs.tsx` | Registra y consulta gastos de equipos. |
 | `warehouse.tsx` | Muestra equipos almacenados, suministros, existencias y movimientos. |
 | `catalog.tsx` | Implementa el catálogo patrimonial y su importación CSV. |

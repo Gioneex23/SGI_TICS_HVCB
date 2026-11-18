@@ -23,7 +23,10 @@ export class DashboardController {
       ), support AS (
         SELECT count(*) FILTER (WHERE status='open')::int AS open_tickets,
           count(*) FILTER (WHERE status='in_progress')::int AS in_progress_tickets,
-          count(*) FILTER (WHERE status='resolved')::int AS resolved_tickets
+          count(*) FILTER (WHERE status IN ('waiting_user','waiting_external'))::int AS waiting_tickets,
+          count(*) FILTER (WHERE status IN ('resolved','closed'))::int AS resolved_tickets,
+          count(*) FILTER (WHERE status NOT IN ('resolved','closed') AND first_response_at IS NULL AND response_due_at < now())::int AS response_overdue,
+          count(*) FILTER (WHERE status NOT IN ('resolved','closed') AND resolution_due_at < now())::int AS resolution_overdue
         FROM tickets WHERE ($1::int IS NULL OR area_id=$1)
       )
       SELECT inv.*, support.*,
@@ -63,9 +66,11 @@ const reports = {
     order: 'l.checked_out_at DESC,l.id DESC',
   },
   tickets: {
-    columns: ['Ticket','Asunto','Descripción','Área','Código TIC','Tipo','Prioridad','Estado','Creación','Cierre','Solución'],
-    sql: `SELECT t.id,t.title,t.description,d.name AS area,a.tag,t.kind,t.priority,t.status,t.created_at,t.resolved_at,t.resolution
-      FROM tickets t JOIN areas d ON d.id=t.area_id LEFT JOIN assets a ON a.id=t.asset_id
+    columns: ['Ticket','Asunto','Descripción','Área','Código TIC','Tipo','Categoría','Canal','Prioridad','Estado','Responsable',
+      'Creación','Límite primera respuesta','Primera respuesta','Límite resolución','Resolución registrada','Cierre','Solución'],
+    sql: `SELECT t.id,t.title,t.description,d.name AS area,a.tag,t.kind,t.category,t.source,t.priority,t.status,u.name AS assignee,
+      t.created_at,t.response_due_at,t.first_response_at,t.resolution_due_at,t.resolved_at,t.closed_at,t.resolution
+      FROM tickets t JOIN areas d ON d.id=t.area_id LEFT JOIN assets a ON a.id=t.asset_id LEFT JOIN users u ON u.id=t.assigned_to
       WHERE ($1::int IS NULL OR t.area_id=$1) AND ${datePredicate(localDay('t.created_at'))}`,
     order: 't.created_at DESC,t.id DESC',
   },
@@ -102,7 +107,10 @@ const reports = {
 
 const statusLabels: Record<string, string> = {
   available: 'Disponible', loaned: 'Prestado', maintenance: 'En reparación', retired: 'De baja',
-  open: 'Abierto', in_progress: 'En curso', resolved: 'Resuelto', support: 'Soporte',
+  open: 'Nuevo', in_progress: 'En curso', waiting_user: 'Pendiente del solicitante', waiting_external: 'En espera externa',
+  resolved: 'Resuelto', closed: 'Cerrado', support: 'Soporte',
+  general: 'General', equipment: 'Equipos', access: 'Accesos', software: 'Software', network: 'Red y conectividad',
+  portal: 'Portal de solicitudes', staff: 'Registro TIC',
   repair: 'Reparación', replacement: 'Cambio', other: 'Otro', low: 'Baja', normal: 'Normal',
   high: 'Alta', urgent: 'Urgente', registered: 'Registro', updated: 'Actualización', transferred: 'Traslado',
   returned: 'Devolución', ticket_created: 'Ticket creado', repair_started: 'Reparación iniciada',
@@ -126,7 +134,7 @@ function describeReport(query: unknown) {
     ...reports[type], type, page, params,
     format: (row: Record<string, unknown>) => Object.entries(row).map(([key, value]) => {
       if (value instanceof Date) return timestamp.format(value);
-      if (value && ['status','kind','priority'].includes(key)) {
+      if (value && ['status','kind','priority','category','source'].includes(key)) {
         if (type === 'history' && value === 'loaned') return 'Préstamo';
         if (type === 'history' && value === 'retired') return 'Baja';
         return statusLabels[String(value)] ?? value;

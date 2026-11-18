@@ -12,7 +12,9 @@ La API usa el prefijo `/api`. Las escrituras reciben JSON. Inicio de sesión ent
 | `auth.ts` | Controla autenticación, sesiones, protección frente a intentos repetidos por instancia y alta de usuarios. |
 | `catalog.ts` | Administra áreas, bodegas y el catálogo de Activos Fijos. |
 | `inventory.ts` | Registra equipos, traslados, bajas, préstamos, devoluciones y su historial. |
-| `support.ts` | Registra tickets, sus cambios de estado y costos asociados a equipos o tickets. |
+| `tickets.ts` | Registra y clasifica tickets, controla asignaciones y estados y aplica el alcance del portal. |
+| `ticket-chat.ts` | Valida el acceso al chat, almacena mensajes y los transmite en tiempo real. |
+| `support.ts` | Registra costos asociados a equipos o tickets. |
 | `warehouse.ts` | Administra suministros, mínimos de stock y movimientos de entrada y salida. |
 | `reports.ts` | Consulta indicadores y reportes con filtros de área y fechas. |
 

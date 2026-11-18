@@ -18,6 +18,7 @@ const WarehousesPage = lazy(() => import('./warehouse').then(module => ({ defaul
 const FixedAssetsPage = lazy(() => import('./catalog').then(module => ({ default: module.FixedAssetsPage })));
 const SettingsPage = lazy(() => import('./settings').then(module => ({ default: module.SettingsPage })));
 const ReportsPage = lazy(() => import('./reports').then(module => ({ default: module.ReportsPage })));
+const PortalPage = lazy(() => import('./portal').then(module => ({ default: module.PortalPage })));
 
 const pages = [
   { id: 'panel', title: 'Panel de inventario', label: 'Panel general', icon: LayoutDashboard, group: 'General',
@@ -38,6 +39,9 @@ const pages = [
     description: 'Consulta los registros del hospital y descarga los resultados para trabajar en una hoja de cálculo.', View: ReportsPage },
   { id: 'configuracion', title: 'Configuración', label: 'Configuración', icon: Settings, group: 'Administración',
     description: 'Administra las áreas, las bodegas y los perfiles de usuario.', View: SettingsPage, admin: true },
+  { id: 'solicitudes', title: 'Mis solicitudes', label: 'Mis solicitudes', icon: Ticket, group: 'General',
+    description: 'Solicita soporte TIC, consulta el estado y conversa con el personal que atiende tu caso.',
+    View: PortalPage, portal: true },
 ];
 const groups = ['General', 'Operación', 'Control', 'Administración'];
 const getRoute = () => window.location.hash.slice(1) || 'panel';
@@ -97,7 +101,8 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [logoutError, setLogoutError] = useState('');
   const [mobile, setMobile] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const page = pages.find(item => item.id === route && (!item.admin || user.role === 'admin')) ?? pages[0];
+  const available = pages.filter(item => user.role === 'requester' ? item.portal : !item.portal && (!item.admin || user.role === 'admin'));
+  const page = available.find(item => item.id === route) ?? available[0];
   const View = page.View;
 
   useEffect(() => {
@@ -128,7 +133,7 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
     <aside className={`sidebar${mobile ? ' sidebar-open' : ''}`} id="nav-principal">
       <Brand />
       <nav aria-label="Navegación principal">{groups.map(group => {
-        const items = pages.filter(item => item.group === group && (!item.admin || user.role === 'admin'));
+        const items = available.filter(item => item.group === group);
         return items.length > 0 && <div className="nav-group" key={group}><p>{group}</p>{items.map(item =>
           <a key={item.id} href={`#${item.id}`} aria-current={page.id === item.id ? 'page' : undefined}
             onClick={() => setMobile(false)}><item.icon size={18} strokeWidth={1.75} /><span>{item.label}</span></a>

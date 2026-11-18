@@ -29,6 +29,7 @@ async function prepareEnv() {
     const template = await readFile(join(repoRoot, '.env.example'), 'utf8');
     const config = template.replaceAll('hospital-local', dbPassword)
       .replace(/^ADMIN_PASSWORD=/m, 'ADMIN_PASSWORD=' + adminPassword)
+      .replace(/^DEMO_ACCOUNT_PASSWORD=/m, 'DEMO_ACCOUNT_PASSWORD=' + randomBytes(18).toString('hex'))
       .replace(/^DEMO_DATA=false/m, 'DEMO_DATA=true');
     try {
       await writeFile(envFile, config, { flag: 'wx', mode: 0o600 });

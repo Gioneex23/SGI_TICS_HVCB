@@ -221,3 +221,15 @@ dialog .picker-popup { position: relative; }
 @media (max-width: 510px) {
   .topbar .remote-picker { max-width: 55%; }
 }
+
+.ticket-tabs { margin: 12px 0 15px; }
+.ticket-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ticket-thread { display: grid; gap: 12px; }
+.thread-messages { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.thread-messages li { background: #f1f5f6; padding: 10px 12px; border-radius: 10px; max-width: 92%; width: fit-content; }
+.thread-messages li.mine { justify-self: end; background: #e2f2ed; }
+.thread-messages p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+.thread-messages small { color: var(--muted); }
+.sla-late { color: #9e302a; font-weight: 650; }
+.badge-waiting_user, .badge-waiting_external { background: #f9eed5; color: #795318; }
+.badge-closed { background: #e8efee; color: #32504c; }

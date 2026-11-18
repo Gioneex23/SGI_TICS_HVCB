@@ -5,7 +5,9 @@ import { CatalogController } from './catalog';
 import { Database } from './database';
 import { AssetsController, LoansController } from './inventory';
 import { DashboardController, ReportsController } from './reports';
-import { CostsController, TicketsController } from './support';
+import { CostsController } from './support';
+import { PortalTicketsController, TicketsController, TicketService } from './tickets';
+import { TicketChatController, TicketChatGateway, TicketChatService } from './ticket-chat';
 import { WarehouseController } from './warehouse';
 
 @Controller('health')
@@ -27,8 +29,8 @@ class HealthController {
 @Module({
   controllers: [
     HealthController, AuthController, UsersController, CatalogController, AssetsController, LoansController,
-    TicketsController, CostsController, WarehouseController, DashboardController, ReportsController,
+    TicketsController, PortalTicketsController, TicketChatController, CostsController, WarehouseController, DashboardController, ReportsController,
   ],
-  providers: [Database, { provide: APP_GUARD, useClass: SessionGuard }],
+  providers: [Database, TicketService, TicketChatService, TicketChatGateway, { provide: APP_GUARD, useClass: SessionGuard }],
 })
 export class AppModule {}

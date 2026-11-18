@@ -21,6 +21,7 @@ export class CatalogController {
   }
 
   @Get('areas/options')
+  @Roles('admin','operator','viewer','requester')
   areaOptions(@Query('q') requested: unknown) {
     const q = parse(searchQuery, requested);
     return this.db.rows(`SELECT id,code || ' · ' || name AS label FROM areas

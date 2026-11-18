@@ -23,8 +23,20 @@ const SESSION_MS = 8 * 60 * 60 * 1000;
 const DUMMY_HASH = '0'.repeat(32) + ':' + '0'.repeat(128);
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-function cookieToken(request: Request) {
-  return request.headers.cookie?.match(/(?:^|;\s*)hvc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+function cookieToken(cookie?: string) {
+  return cookie?.match(/(?:^|;\s*)hvc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+}
+
+export function sessionHash(cookie?: string) {
+  const token = cookieToken(cookie);
+  return token && tokenHash(token);
+}
+
+export async function sessionUser(db: Database, hash?: string) {
+  if (!hash) return undefined;
+  const [user] = await db.rows<User>(`SELECT u.id,u.email,u.name,u.role
+    FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, [hash]);
+  return user;
 }
 
 const cookieOptions = {
@@ -45,17 +57,18 @@ export class SessionGuard implements CanActivate {
   constructor(private readonly db: Database, private readonly reflector: Reflector) {}
 
   async canActivate(context: ExecutionContext) {
+    if (context.getType() !== 'http') return true;
     const route = [context.getHandler(), context.getClass()];
     if (this.reflector.getAllAndOverride<boolean>('public', route)) return true;
     const request = context.switchToHttp().getRequest<Request & { user?: User }>();
-    const token = cookieToken(request);
-    if (!token) throw new UnauthorizedException('Inicia sesión.');
-    const [user] = await this.db.rows<User>(`SELECT u.id, u.email, u.name, u.role
-      FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token_hash = $1 AND s.expires_at > now()`, [tokenHash(token)]);
+    const hash = sessionHash(request.headers.cookie);
+    if (!hash) throw new UnauthorizedException('Inicia sesión.');
+    const user = await sessionUser(this.db, hash);
     if (!user) throw new UnauthorizedException('Tu sesión venció. Inicia sesión de nuevo.');
     const allowed = this.reflector.getAllAndOverride<Role[]>('roles', route);
-    if (allowed && !allowed.includes(user.role)) throw new ForbiddenException('No tienes permiso para esta acción.');
+    if (allowed ? !allowed.includes(user.role) : user.role === 'requester') {
+      throw new ForbiddenException('No tienes permiso para esta acción.');
+    }
     request.user = user;
     return true;
   }
@@ -91,10 +104,10 @@ export class AuthController {
     const valid = await passwords.verifyPassword(input.password, account?.password_hash ?? DUMMY_HASH);
     if (!valid || !account) throw new UnauthorizedException('Correo o contraseña incorrectos.');
     const token = randomBytes(32).toString('hex');
-    const previous = cookieToken(request);
+    const previous = sessionHash(request.headers.cookie);
     await this.db.transaction(async client => {
       await client.query('DELETE FROM sessions WHERE expires_at <= now() OR token_hash = $1',
-        [previous ? tokenHash(previous) : null]);
+        [previous ?? null]);
       await client.query('INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
         [tokenHash(token), account.id, new Date(now + SESSION_MS)]);
     });
@@ -103,6 +116,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @Roles('admin','operator','viewer','requester')
   me(@CurrentUser() user: User) {
     return user;
   }
@@ -111,8 +125,8 @@ export class AuthController {
   @Post('logout')
   @HttpCode(204)
   async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
-    const token = cookieToken(request);
-    if (token) await this.db.rows('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
+    const hash = sessionHash(request.headers.cookie);
+    if (hash) await this.db.rows('DELETE FROM sessions WHERE token_hash = $1', [hash]);
     response.clearCookie(SESSION_COOKIE, cookieOptions);
   }
 }

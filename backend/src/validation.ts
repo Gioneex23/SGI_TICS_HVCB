@@ -7,7 +7,7 @@ export const id = z.number().int().positive().max(2147483647);
 export const date = z.iso.date().refine(value => value >= '0001-01-01');
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const password = z.string().min(12).max(128);
-export const roles = z.enum(['admin', 'operator', 'viewer']);
+export const roles = z.enum(['admin', 'operator', 'viewer', 'requester']);
 export type Role = z.infer<typeof roles>;
 
 export function parse<T>(schema: z.ZodType<T>, body: unknown): T {

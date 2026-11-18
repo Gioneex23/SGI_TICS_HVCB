@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
-export type Role = 'admin' | 'operator' | 'viewer';
+export type Role = 'admin' | 'operator' | 'viewer' | 'requester';
 export type AssetStatus = 'available' | 'loaned' | 'maintenance' | 'retired';
-export type TicketStatus = 'open' | 'in_progress' | 'resolved';
+export type TicketStatus = 'open' | 'in_progress' | 'waiting_user' | 'waiting_external' | 'resolved' | 'closed';
 export interface User { id: number; name: string; email: string; role: Role }
 export interface Area { id: number; name: string; code: string }
 export interface Warehouse { id: number; name: string; kind: 'equipment' | 'supplies'; area_id: number; area_name: string }
@@ -23,6 +23,12 @@ export interface Ticket {
   id: number; title: string; description: string; area_id: number; area_name: string; asset_id: number | null;
   asset_tag: string | null; kind: 'support' | 'repair'; priority: 'low' | 'normal' | 'high' | 'urgent';
   status: TicketStatus; created_at: string; creator_name: string; resolved_at: string | null; resolution: string | null;
+  category: string; source: 'staff' | 'portal'; assigned_to: number | null; assignee_name: string | null;
+  first_response_at: string | null; response_due_at: string; resolution_due_at: string; closed_at: string | null;
+}
+export interface ThreadMessage {
+  id: string; ticket_id: number; author_id: number; author_name: string; author_role: Role;
+  body: string; created_at: string;
 }
 export interface Cost {
   id: number; area_id: number; area_name: string; asset_id: number; asset_tag: string; asset_name: string;
@@ -40,8 +46,9 @@ export interface Movement {
 }
 export interface Dashboard {
   total_assets: number; available: number; loaned: number; maintenance: number; retired: number;
-  open_tickets: number; in_progress_tickets: number; resolved_tickets: number; overdue_loans: number;
+  open_tickets: number; in_progress_tickets: number; waiting_tickets: number; resolved_tickets: number; overdue_loans: number;
   low_stock: number; monthly_cost: string;
+  response_overdue: number; resolution_overdue: number;
   recent_tickets: Pick<Ticket, 'id' | 'title' | 'area_name' | 'kind' | 'status' | 'priority' | 'created_at'>[];
 }
 export interface PageInfo { page: number; pageSize: number; total: number }

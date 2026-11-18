@@ -50,6 +50,27 @@ async function seed(client) {
     ON CONFLICT DO NOTHING`, [area]);
 
   if (process.env.DEMO_DATA === 'true') {
+    const demoPassword = process.env.DEMO_ACCOUNT_PASSWORD;
+    if (demoPassword) {
+      if (demoPassword.length < 12 || demoPassword.length > 128) {
+        throw new Error('DEMO_ACCOUNT_PASSWORD debe tener entre 12 y 128 caracteres.');
+      }
+      for (const [email, name, role] of [
+        ['solicitante1@example.test', 'Solicitante de Admisión', 'requester'],
+        ['solicitante2@example.test', 'Solicitante de Enfermería', 'requester'],
+        ['solicitante3@example.test', 'Solicitante de Laboratorio', 'requester'],
+        ['admin.demo1@example.test', 'Administración TIC de prueba 1', 'admin'],
+        ['admin.demo2@example.test', 'Administración TIC de prueba 2', 'admin'],
+      ]) {
+        const existing = await client.query('SELECT role FROM users WHERE email=$1', [email]);
+        if (!existing.rowCount) {
+          await client.query(`INSERT INTO users(email,name,role,password_hash)
+            VALUES ($1,$2,$3,$4) ON CONFLICT (email) DO NOTHING`, [email,name,role,await passwords.hashPassword(demoPassword)]);
+        } else if (existing.rows[0].role !== role) {
+          throw new Error(`La cuenta ficticia ${email} ya existe con otro perfil.`);
+        }
+      }
+    }
     const demoDir = new URL('./demo/', import.meta.url);
     for (const filename of (await readdir(demoDir)).filter(name => name.endsWith('.sql')).sort()) {
       await client.query(await readFile(new URL(filename, demoDir), 'utf8'), [area, admin.id]);

@@ -1,8 +1,11 @@
 export const labels: Record<string, string> = {
   available: 'Disponible', loaned: 'Prestado', maintenance: 'En reparación', retired: 'De baja',
-  open: 'Abierto', in_progress: 'En curso', resolved: 'Resuelto', support: 'Soporte', repair: 'Reparación',
+  open: 'Nuevo', in_progress: 'En curso', waiting_user: 'Pendiente del solicitante',
+  waiting_external: 'En espera externa', resolved: 'Resuelto', closed: 'Cerrado', support: 'Soporte', repair: 'Reparación',
   replacement: 'Cambio', other: 'Otro', low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente',
-  admin: 'Administración', operator: 'Operación', viewer: 'Consulta',
+  admin: 'Administración', operator: 'Operación', viewer: 'Consulta', requester: 'Solicitante',
+  general: 'General', network: 'Red y conectividad', software: 'Software', access: 'Accesos',
+  staff: 'Registro TIC', portal: 'Portal de solicitudes',
   registered: 'Registro', updated: 'Actualización', transferred: 'Traslado', returned: 'Devolución',
   ticket_created: 'Ticket creado', repair_started: 'Reparación iniciada', repair_completed: 'Reparación terminada',
   cost_recorded: 'Costo registrado', equipment: 'Equipos', supplies: 'Suministros',

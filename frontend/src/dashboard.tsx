@@ -11,7 +11,7 @@ export function DashboardPage() {
     const metrics = [
       { label: 'Equipos registrados', value: data.total_assets, hint: `${data.available} disponibles`, icon: Monitor, tone: 'teal', href: '#inventario' },
       { label: 'En reparación', value: data.maintenance, hint: 'Equipos en mantenimiento', icon: Wrench, tone: 'amber', href: '#tickets' },
-      { label: 'Tickets pendientes', value: data.open_tickets + data.in_progress_tickets, hint: `${data.in_progress_tickets} en curso`, icon: TicketIcon, tone: 'blue', href: '#tickets' },
+      { label: 'Tickets pendientes', value: data.open_tickets + data.in_progress_tickets + data.waiting_tickets, hint: `${data.in_progress_tickets} en curso · ${data.waiting_tickets} en espera`, icon: TicketIcon, tone: 'blue', href: '#tickets' },
       { label: 'Tickets resueltos', value: data.resolved_tickets, hint: 'Solicitudes atendidas', icon: CircleCheck, tone: 'green', href: '#tickets' },
     ];
     const buckets = [
@@ -38,6 +38,8 @@ export function DashboardPage() {
           <div className="section-title"><div><h2>Seguimiento operativo</h2><p>Vencimientos, existencias y gasto operativo</p></div></div>
           <div className="watch-list">
             <a href="#prestamos"><Clock3 size={18} /><span>Préstamos vencidos</span><strong>{data.overdue_loans}</strong><ArrowRight size={15} /></a>
+            <a href="#tickets"><Clock3 size={18} /><span>Primera respuesta fuera de plazo</span><strong>{data.response_overdue}</strong><ArrowRight size={15} /></a>
+            <a href="#tickets"><Clock3 size={18} /><span>Resoluciones fuera de plazo</span><strong>{data.resolution_overdue}</strong><ArrowRight size={15} /></a>
             <a href="#bodegas"><Boxes size={18} /><span>Suministros en el mínimo o por debajo</span><strong>{data.low_stock}</strong><ArrowRight size={15} /></a>
             <a href="#costos"><ReceiptText size={18} /><span>Costos del mes</span><strong>{money(data.monthly_cost)}</strong><ArrowRight size={15} /></a>
           </div>

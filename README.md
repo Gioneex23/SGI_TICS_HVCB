@@ -50,5 +50,6 @@ Para probar los compilados, ejecuta `npm run build`, luego `npm start` para Nest
 5. [Verificación, despliegue y ampliación](docs/05-verificacion-y-operacion.md)
 6. [Arranque conjunto y por capas](docs/06-arranque-por-capas.md)
 7. [Paginación y carga por sección](docs/07-paginacion-y-carga.md)
+8. [Portal de solicitudes, flujo de tickets y conexión a pgAdmin](docs/08-portal-y-flujo-de-tickets.md)
 
 El intercambio con Activos Fijos funciona mediante CSV. Para conectarlo directamente al sistema institucional se necesita su formato o documentación de API y una cuenta de integración autorizada. Las áreas permiten ampliar el inventario, las bodegas y los reportes. Los permisos actuales son por perfil y abarcan todas las áreas.

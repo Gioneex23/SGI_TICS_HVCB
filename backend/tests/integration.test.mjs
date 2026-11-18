@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { io } from 'socket.io-client';
 
 const target = process.env.TEST_DATABASE_URL;
 if (!target || !/_test(?:_\w+)?$/.test(new URL(target).pathname)) {
@@ -34,7 +35,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const password = 'Temporal-pruebas-2026';
   const port = await getPort();
   const env = { ...process.env, DATABASE_URL: url.href, ADMIN_EMAIL: 'tester@example.test', ADMIN_NAME: 'Usuario de prueba',
-    ADMIN_PASSWORD: password, DEMO_DATA: 'true', HOST: '127.0.0.1', PORT: String(port), COOKIE_SECURE: 'false' };
+    ADMIN_PASSWORD: password, DEMO_ACCOUNT_PASSWORD: password, DEMO_DATA: 'true', HOST: '127.0.0.1', PORT: String(port), COOKIE_SECURE: 'false' };
 
   for (const [index, command] of ['migrate','migrate','seed','seed'].entries()) {
     const commandEnv = index === 3 ? { ...env, ADMIN_PASSWORD: '' } : env;
@@ -103,10 +104,10 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const equipment = warehouses.find(warehouse => warehouse.area_id === tic && warehouse.kind === 'equipment').id;
   const supplies = warehouses.find(warehouse => warehouse.area_id === tic && warehouse.kind === 'supplies').id;
   const { data: initial } = await request('/dashboard?area=' + tic);
-  assert.equal(initial.total_assets, 4);
+  assert.equal(initial.total_assets, 24);
   assert.equal(initial.maintenance, 1);
-  assert.equal(initial.open_tickets, 1);
-  assert.equal(initial.resolved_tickets, 1);
+  assert.equal(initial.open_tickets, 4);
+  assert.equal(initial.resolved_tickets, 7);
   assert.equal(initial.low_stock, 1);
   const demoArea = areas.find(area => area.code === 'DEMO-CE');
   assert.ok(demoArea);
@@ -116,6 +117,102 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.equal(demo.overdue_loans, 1);
   assert.equal(demo.resolved_tickets, 1);
   assert.equal(demo.low_stock, 1);
+
+  for (const [resource,total] of [['assets',36],['tickets',29],['loans',24]]) {
+    assert.equal((await request('/' + resource)).data.total,total);
+    assert.equal((await request('/' + resource + '?page=2')).data.items.length,total-20);
+  }
+
+  const accounts = (await request('/users')).data.items.filter(user =>
+    /^(solicitante[123]|admin\.demo[12])@example\.test$/.test(user.email));
+  assert.equal(accounts.filter(user => user.role === 'requester').length,3);
+  assert.equal(accounts.filter(user => user.role === 'admin').length,2);
+  const loginAs = async email => {
+    const result = await request('/auth/login',{ method:'POST',body:{ email,password },session:null });
+    return { ...result.data, cookie: result.cookie.split(';')[0] };
+  };
+  const owner = await loginAs('solicitante2@example.test');
+  const other = await loginAs('solicitante3@example.test');
+  const tech = await loginAs('admin.demo2@example.test');
+  await request('/assets',{ session:owner.cookie,status:403 });
+  await request('/tickets',{ session:owner.cookie,status:403 });
+  await request('/portal/tickets',{ session:tech.cookie,status:403 });
+  await request('/areas/options',{ session:owner.cookie });
+  const { data: reported } = await request('/portal/tickets',{ method:'POST',status:201,session:owner.cookie,body:{
+    area_id:tic,title:'Fallo de red de prueba',description:'La conexión del equipo es intermitente.',
+    category:'network',impact:'high',urgency:'high',
+  } });
+  assert.equal(reported.priority,'urgent');
+  assert.equal(new Date(reported.response_due_at) - new Date(reported.created_at),30*60*1000);
+  const portal = '/portal/tickets/' + reported.id;
+  const staff = '/tickets/' + reported.id;
+  assert.equal((await request('/portal/tickets',{session:owner.cookie})).data.total,1);
+  await request(portal,{session:other.cookie,status:404});
+  await request('/ticket-messages/' + reported.id,{session:other.cookie,status:404});
+  await request(portal + '/status',{method:'PATCH',body:{status:'resolved',detail:'Sin permisos'},session:owner.cookie,status:400});
+  await patch(staff + '/triage',{ category:'network',priority:'high',assigned_to:tech.id });
+  await patch(staff + '/status',{ status:'in_progress',detail:null });
+
+  const socketFor = (session, socketOrigin = origin) => io(origin,{
+    path:'/api/ticket-chat',transports:['websocket'],autoConnect:false,reconnection:false,
+    extraHeaders:{ Origin:socketOrigin,Cookie:session },
+  });
+  async function connect(session, socketOrigin, authorized = true) {
+    const socket = socketFor(session,socketOrigin);
+    t.after(() => socket.disconnect());
+    const outcome = new Promise(resolve => {
+      socket.once('connect',() => resolve(true));
+      socket.once('connect_error',() => resolve(false));
+    });
+    socket.connect();
+    assert.equal(await Promise.race([outcome,delay(4000,'timeout',{ref:false})]),authorized,output.slice(-1500));
+    return socket;
+  }
+  const clientSocket = await connect(owner.cookie);
+  const staffSocket = await connect(tech.cookie);
+  const otherSocket = await connect(other.cookie);
+  await connect('',undefined,false);
+  await connect(owner.cookie,'https://different.example.test',false);
+  const room = { ticketId:reported.id };
+  assert.equal((await otherSocket.timeout(3000).emitWithAck('ticket:join',room)).ok,false);
+  for (const socket of [clientSocket,staffSocket]) {
+    assert.equal((await socket.timeout(3000).emitWithAck('ticket:join',room)).ok,true);
+  }
+  const onNextMessage = socket => Promise.race([
+    new Promise(resolve => socket.once('ticket:message',resolve)),delay(4000,null,{ref:false}),
+  ]);
+  const delivered = onNextMessage(clientSocket);
+  const firstMessage = { ...room,body:'Estamos revisando la conexión.',clientId:randomUUID() };
+  const ack = await staffSocket.timeout(3000).emitWithAck('ticket:send',firstMessage);
+  assert.equal(ack.ok,true);
+  assert.equal((await delivered)?.message.body,firstMessage.body);
+  assert.equal((await staffSocket.timeout(3000).emitWithAck('ticket:send',firstMessage)).message.id,ack.message.id);
+  assert.equal((await request('/ticket-messages/' + reported.id,{session:owner.cookie})).data.total,1);
+  assert.ok((await request(portal,{session:owner.cookie})).data.first_response_at);
+
+  await patch(staff + '/status',{ status:'waiting_user',detail:'Confirma el punto de red afectado.' });
+  const resumed = onNextMessage(staffSocket);
+  assert.equal((await clientSocket.timeout(3000).emitWithAck('ticket:send',{
+    ...room,body:'Es el punto de red junto a recepción.',clientId:randomUUID(),
+  })).ok,true);
+  assert.equal((await resumed)?.resumed,true);
+  assert.equal((await request(portal,{session:owner.cookie})).data.status,'in_progress');
+  await patch(staff + '/status',{ status:'waiting_external',detail:'Estamos esperando al proveedor.' });
+  await patch(staff + '/status',{ status:'resolved',detail:'Se reemplazó el cableado defectuoso.' });
+  const requesterStatus = body => request(portal + '/status',{ method:'PATCH',session:owner.cookie,body });
+  await requesterStatus({ status:'closed',detail:null });
+  assert.ok((await request(portal,{session:owner.cookie})).data.closed_at);
+  assert.equal((await clientSocket.timeout(3000).emitWithAck('ticket:send',{
+    ...room,body:'Caso cerrado.',clientId:randomUUID(),
+  })).ok,false);
+  await requesterStatus({ status:'open',detail:'El problema reapareció.' });
+  const reopened = (await request(portal,{session:owner.cookie})).data;
+  assert.deepEqual([reopened.status,reopened.resolution,reopened.closed_at],['open',null,null]);
+  await request('/auth/logout',{ method:'POST',body:{},session:owner.cookie,status:204 });
+  assert.equal((await clientSocket.timeout(3000).emitWithAck('ticket:send',{
+    ...room,body:'Sesión revocada.',clientId:randomUUID(),
+  })).ok,false);
+  for (const socket of [clientSocket,staffSocket,otherSocket]) socket.disconnect();
 
   await post('/fixed-assets/import', { records: [{ code: 'af-qa', name: 'Activo de prueba' }] });
   await post('/fixed-assets/import', { records: [{ code: 'AF-X', name: 'Uno' }, { code: 'af-x', name: 'Dos' }] }, 409);

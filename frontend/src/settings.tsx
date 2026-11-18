@@ -45,7 +45,7 @@ function SettingsEditor({ category, close }: { category: typeof settings[number]
     </>}
     {action === 'users' && <>
       <Field label="Correo"><input type="email" name="email" required maxLength={254} /></Field>
-      <Field label="Perfil"><select name="role" defaultValue="viewer">{['viewer','operator','admin'].map(key =>
+      <Field label="Perfil"><select name="role" defaultValue="viewer">{['requester','viewer','operator','admin'].map(key =>
         <option key={key} value={key}>{labels[key]}</option>)}</select></Field>
       <Field label="Contraseña inicial (mínimo 12 caracteres)"><input type="password" name="password" required minLength={12} maxLength={128} autoComplete="new-password" /></Field>
     </>}
