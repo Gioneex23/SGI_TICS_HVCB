@@ -2,9 +2,9 @@
 
 La API usa el prefijo `/api`. Las escrituras reciben JSON. Inicio de sesión entrega una cookie HTTP-only de ocho horas. Los perfiles son administración, operación y consulta.
 
-| Archivo en `apps/api/src/` | Función |
+| Archivo en `backend/src/` | Función |
 | --- | --- |
-| `main.ts` | Inicia NestJS, configura las cabeceras, sirve la web compilada y convierte errores comunes de PostgreSQL en respuestas de API. |
+| `main.ts` | Inicia NestJS, configura las cabeceras HTTP y convierte errores comunes de PostgreSQL en respuestas de API. |
 | `app.module.ts` | Registra los controladores, la guardia global y la ruta de salud. |
 | `database.ts` | Administra el pool y las transacciones con reversión. |
 | `validation.ts` | Valida identificadores, fechas, textos, credenciales y reglas comunes con Zod. |

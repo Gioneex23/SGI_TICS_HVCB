@@ -1,0 +1,17 @@
+{
+  "name": "@hvc/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "up": "node --env-file-if-exists=../.env dev.mjs up",
+    "down": "node --env-file-if-exists=../.env dev.mjs down",
+    "migrate": "node --env-file-if-exists=../.env database.mjs migrate",
+    "seed": "node --env-file-if-exists=../.env database.mjs seed",
+    "check": "node --check dev.mjs && node --check database.mjs"
+  },
+  "dependencies": {
+    "@hvc/api": "0.1.0",
+    "pg": "^8.16.0"
+  }
+}

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --strictPort",
+    "preview": "vite preview --strictPort",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit"
   },

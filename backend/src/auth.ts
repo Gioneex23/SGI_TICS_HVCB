@@ -6,7 +6,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import passwords = require('../../../scripts/password.cjs');
+import passwords = require('../security/password.cjs');
 import { Database } from './database';
 import { email, parse, password, Role, roles, text } from './validation';
 

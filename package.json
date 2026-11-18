@@ -2,19 +2,23 @@
   "name": "hospital-verdi-cevallos-inventario",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["apps/api", "apps/web"],
+  "workspaces": ["backend", "frontend", "database"],
   "engines": { "node": ">=22.12.0" },
   "scripts": {
-    "dev": "concurrently -k -n api,web \"npm run dev:api\" \"npm run dev:web\"",
-    "dev:api": "npm run dev -w @hvc/api",
-    "dev:web": "npm run dev -w @hvc/web",
-    "build": "npm run build --workspaces",
+    "dev": "npm run db:up && concurrently -k -n backend,frontend \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm run dev -w @hvc/api",
+    "dev:frontend": "npm run dev -w @hvc/web",
+    "dev:api": "npm run dev:backend",
+    "dev:web": "npm run dev:frontend",
+    "build": "npm run build --workspaces --if-present",
     "check": "npm run check --workspaces",
-    "db:migrate": "node --env-file-if-exists=.env scripts/database.mjs migrate",
-    "db:seed": "node --env-file-if-exists=.env scripts/database.mjs seed",
-    "start": "node --env-file-if-exists=.env apps/api/dist/main.js",
-    "test:integration": "node --env-file-if-exists=.env --test tests/integration.test.mjs"
+    "db:up": "npm run up -w @hvc/database",
+    "db:down": "npm run down -w @hvc/database",
+    "db:migrate": "npm run migrate -w @hvc/database",
+    "db:seed": "npm run seed -w @hvc/database",
+    "start": "npm run start -w @hvc/api",
+    "preview": "npm run preview -w @hvc/web",
+    "test:integration": "npm run test:integration -w @hvc/api"
   },
-  "dependencies": { "pg": "^8.16.0" },
   "devDependencies": { "concurrently": "^9.2.0" }
 }

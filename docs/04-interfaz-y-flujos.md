@@ -1,6 +1,6 @@
 # 04 · Interfaz y flujos del hospital
 
-| Archivo en `apps/web/src/` | Función |
+| Archivo en `frontend/src/` | Función |
 | --- | --- |
 | `main.tsx` | Monta React y carga los estilos. |
 | `app.tsx` | Gestiona la sesión, navegación, área de trabajo y avisos de confirmación. |

@@ -2,8 +2,6 @@ import 'reflect-metadata';
 import { ArgumentsHost, BadRequestException, Catch, ConflictException } from '@nestjs/common';
 import { BaseExceptionFilter, NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 
@@ -37,8 +35,6 @@ async function bootstrap() {
     }
     next();
   });
-  const webRoot = resolve(__dirname, '../../web/dist');
-  if (existsSync(resolve(webRoot, 'index.html'))) app.useStaticAssets(webRoot);
   await app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
 }
 

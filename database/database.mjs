@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import pg from 'pg';
-import passwords from './password.cjs';
+import passwords from '@hvc/api/password';
 
 const command = process.argv[2];
 if (!['migrate', 'seed'].includes(command) || !process.env.DATABASE_URL) {
@@ -9,7 +9,7 @@ if (!['migrate', 'seed'].includes(command) || !process.env.DATABASE_URL) {
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 async function migrate(client) {
-  const dir = new URL('../db/migrations/', import.meta.url);
+  const dir = new URL('./migrations/', import.meta.url);
   await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
     filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
   )`);
@@ -25,17 +25,23 @@ async function migrate(client) {
 
 async function seed(client) {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const name = process.env.ADMIN_NAME?.trim();
-  const password = process.env.ADMIN_PASSWORD;
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
-      !name || name.length > 120 || !password || password.length < 12 || password.length > 128) {
-    throw new Error('Revisa ADMIN_EMAIL, ADMIN_NAME y ADMIN_PASSWORD (12 a 128 caracteres).');
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    throw new Error('Define un correo válido en ADMIN_EMAIL.');
   }
-  const adminResult = await client.query(`INSERT INTO users (email, name, password_hash, role)
-    VALUES ($1, $2, $3, 'admin') ON CONFLICT (email) DO NOTHING RETURNING id`,
-    [email, name, await passwords.hashPassword(password)]);
-  const admin = adminResult.rows[0] ?? (await client.query('SELECT id, role FROM users WHERE email=$1', [email])).rows[0];
-  if (admin.role && admin.role !== 'admin') throw new Error('El correo ya pertenece a un usuario sin rol de administrador.');
+  const lookup = () => client.query('SELECT id, role FROM users WHERE email=$1', [email]);
+  let [admin] = (await lookup()).rows;
+  if (!admin) {
+    const name = process.env.ADMIN_NAME?.trim();
+    const password = process.env.ADMIN_PASSWORD;
+    if (!name || name.length > 120 || !password || password.length < 12 || password.length > 128) {
+      throw new Error('Para crear el administrador, define ADMIN_NAME y ADMIN_PASSWORD (12 a 128 caracteres).');
+    }
+    const result = await client.query(`INSERT INTO users (email, name, password_hash, role)
+      VALUES ($1, $2, $3, 'admin') ON CONFLICT (email) DO NOTHING RETURNING id, role`,
+      [email, name, await passwords.hashPassword(password)]);
+    admin = result.rows[0] ?? (await lookup()).rows[0];
+  }
+  if (admin.role !== 'admin') throw new Error('El correo ya pertenece a un usuario sin rol de administrador.');
 
   await client.query("INSERT INTO areas(code, name) VALUES ('TIC', 'Tecnologías de la Información') ON CONFLICT DO NOTHING");
   const { id: area } = (await client.query("SELECT id FROM areas WHERE code='TIC'")).rows[0];
@@ -44,8 +50,10 @@ async function seed(client) {
     ON CONFLICT DO NOTHING`, [area]);
 
   if (process.env.DEMO_DATA === 'true') {
-    const sql = await readFile(new URL('../db/demo.sql', import.meta.url), 'utf8');
-    await client.query(sql, [area, admin.id]);
+    const demoDir = new URL('./demo/', import.meta.url);
+    for (const filename of (await readdir(demoDir)).filter(name => name.endsWith('.sql')).sort()) {
+      await client.query(await readFile(new URL(filename, demoDir), 'utf8'), [area, admin.id]);
+    }
   }
   console.log(`Configuración inicial completada para ${email}.`);
 }

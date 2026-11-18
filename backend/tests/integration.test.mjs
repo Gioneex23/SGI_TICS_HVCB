@@ -36,12 +36,14 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const env = { ...process.env, DATABASE_URL: url.href, ADMIN_EMAIL: 'tester@example.test', ADMIN_NAME: 'Usuario de prueba',
     ADMIN_PASSWORD: password, DEMO_DATA: 'true', HOST: '127.0.0.1', PORT: String(port), COOKIE_SECURE: 'false' };
 
-  for (const command of ['migrate','migrate','seed','seed']) {
-    const result = spawnSync(process.execPath, ['scripts/database.mjs', command], { env, encoding: 'utf8', timeout: 15000 });
+  for (const [index, command] of ['migrate','migrate','seed','seed'].entries()) {
+    const commandEnv = index === 3 ? { ...env, ADMIN_PASSWORD: '' } : env;
+    const result = spawnSync(process.execPath, ['../database/database.mjs', command],
+      { env: commandEnv, encoding: 'utf8', timeout: 15000 });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
   }
 
-  const child = spawn(process.execPath, ['apps/api/dist/main.js'], { env, stdio: ['ignore','pipe','pipe'], windowsHide: true });
+  const child = spawn(process.execPath, ['dist/main.js'], { env, stdio: ['ignore','pipe','pipe'], windowsHide: true });
   const exited = new Promise(resolve => child.once('close', resolve));
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
@@ -78,8 +80,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   }
   assert.ok(healthy, output);
   const home = await fetch(origin);
-  assert.equal(home.status, 200);
-  assert.match(await home.text(), /Hospital Verdi Cevallos/);
+  assert.equal(home.status, 404);
 
   await request('/assets', { status: 401 });
   const signedIn = await post('/auth/login', { email: env.ADMIN_EMAIL, password }, 200);
@@ -99,14 +100,22 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const { data: areas } = await request('/areas');
   const { data: warehouses } = await request('/warehouses');
   const tic = areas.find(area => area.code === 'TIC').id;
-  const equipment = warehouses.find(warehouse => warehouse.kind === 'equipment').id;
-  const supplies = warehouses.find(warehouse => warehouse.kind === 'supplies').id;
+  const equipment = warehouses.find(warehouse => warehouse.area_id === tic && warehouse.kind === 'equipment').id;
+  const supplies = warehouses.find(warehouse => warehouse.area_id === tic && warehouse.kind === 'supplies').id;
   const { data: initial } = await request('/dashboard?area=' + tic);
   assert.equal(initial.total_assets, 4);
   assert.equal(initial.maintenance, 1);
   assert.equal(initial.open_tickets, 1);
   assert.equal(initial.resolved_tickets, 1);
   assert.equal(initial.low_stock, 1);
+  const demoArea = areas.find(area => area.code === 'DEMO-CE');
+  assert.ok(demoArea);
+  const { data: demo } = await request('/dashboard?area=' + demoArea.id);
+  assert.equal(demo.total_assets, 4);
+  assert.equal(demo.loaned, 2);
+  assert.equal(demo.overdue_loans, 1);
+  assert.equal(demo.resolved_tickets, 1);
+  assert.equal(demo.low_stock, 1);
 
   await post('/fixed-assets/import', { records: [{ code: 'af-qa', name: 'Activo de prueba' }] });
   await post('/fixed-assets/import', { records: [{ code: 'AF-X', name: 'Uno' }, { code: 'af-x', name: 'Dos' }] }, 409);

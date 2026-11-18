@@ -2,10 +2,14 @@
 
 | Archivo | Función |
 | --- | --- |
-| `db/migrations/001_initial.sql` | Define usuarios, sesiones, áreas, bodegas, equipos, activos fijos, préstamos, tickets, costos y movimientos. Incluye restricciones e índices para proteger la integridad. |
-| `db/demo.sql` | Carga equipos, solicitudes, costos y suministros ficticios. Usa códigos reservados para la demostración. |
-| `scripts/database.mjs` | Ejecuta migraciones y datos iniciales en transacciones con un bloqueo compartido. Registra las migraciones aplicadas. El seed conserva usuarios y datos existentes. |
-| `scripts/password.cjs` | Deriva y comprueba contraseñas con scrypt y sales individuales. Lo comparten el seed y la API. |
+| `database/migrations/001_initial.sql` | Define usuarios, sesiones, áreas, bodegas, equipos, activos fijos, préstamos, tickets, costos y movimientos. Incluye restricciones e índices para proteger la integridad. |
+| `database/demo/01-base.sql` | Carga los cuatro equipos iniciales de TIC y ejemplos de sus operaciones. |
+| `database/demo/02-escenarios.sql` | Agrega tres áreas, doce equipos y casos de préstamos vencidos, reparaciones, costos y stock bajo o agotado. |
+| `database/database.mjs` | Ejecuta migraciones y datos iniciales en transacciones con un bloqueo compartido. Registra las migraciones aplicadas. El seed conserva usuarios y datos existentes. |
+| `database/dev.mjs` | Arranca la instancia de desarrollo configurada y prepara su esquema y catálogos. |
+| `database/package.json` | Declara dependencias y scripts de la capa de datos. |
+| `backend/security/password.cjs` | Deriva y comprueba contraseñas con scrypt y sales individuales. Lo comparten el seed y la API. |
+| `backend/security/password.d.cts` | Declara los tipos de las funciones de contraseña para el backend. |
 
 ```mermaid
 erDiagram
