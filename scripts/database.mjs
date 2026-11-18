@@ -1,0 +1,68 @@
+import { readdir, readFile } from 'node:fs/promises';
+import pg from 'pg';
+import passwords from './password.cjs';
+
+const command = process.argv[2];
+if (!['migrate', 'seed'].includes(command) || !process.env.DATABASE_URL) {
+  throw new Error('Define DATABASE_URL y ejecuta migrate o seed.');
+}
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+
+async function migrate(client) {
+  const dir = new URL('../db/migrations/', import.meta.url);
+  await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  const { rows } = await client.query('SELECT filename FROM schema_migrations');
+  const applied = new Set(rows.map(({ filename }) => filename));
+  for (const filename of (await readdir(dir)).filter(name => name.endsWith('.sql')).sort()) {
+    if (applied.has(filename)) continue;
+    await client.query(await readFile(new URL(filename, dir), 'utf8'));
+    await client.query('INSERT INTO schema_migrations(filename) VALUES ($1)', [filename]);
+    console.log(`Migración aplicada: ${filename}`);
+  }
+}
+
+async function seed(client) {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const name = process.env.ADMIN_NAME?.trim();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
+      !name || name.length > 120 || !password || password.length < 12 || password.length > 128) {
+    throw new Error('Revisa ADMIN_EMAIL, ADMIN_NAME y ADMIN_PASSWORD (12 a 128 caracteres).');
+  }
+  const adminResult = await client.query(`INSERT INTO users (email, name, password_hash, role)
+    VALUES ($1, $2, $3, 'admin') ON CONFLICT (email) DO NOTHING RETURNING id`,
+    [email, name, await passwords.hashPassword(password)]);
+  const admin = adminResult.rows[0] ?? (await client.query('SELECT id, role FROM users WHERE email=$1', [email])).rows[0];
+  if (admin.role && admin.role !== 'admin') throw new Error('El correo ya pertenece a un usuario sin rol de administrador.');
+
+  await client.query("INSERT INTO areas(code, name) VALUES ('TIC', 'Tecnologías de la Información') ON CONFLICT DO NOTHING");
+  const { id: area } = (await client.query("SELECT id FROM areas WHERE code='TIC'")).rows[0];
+  await client.query(`INSERT INTO warehouses(area_id, name, kind)
+    VALUES ($1, 'Bodega de equipos TIC', 'equipment'), ($1, 'Bodega de suministros TIC', 'supplies')
+    ON CONFLICT DO NOTHING`, [area]);
+
+  if (process.env.DEMO_DATA === 'true') {
+    const sql = await readFile(new URL('../db/demo.sql', import.meta.url), 'utf8');
+    await client.query(sql, [area, admin.id]);
+  }
+  console.log(`Configuración inicial completada para ${email}.`);
+}
+
+try {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [92506713]);
+    await (command === 'migrate' ? migrate(client) : seed(client));
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+} finally {
+  await pool.end();
+}

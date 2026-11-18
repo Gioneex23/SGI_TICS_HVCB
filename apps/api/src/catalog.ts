@@ -1,0 +1,71 @@
+import { BadRequestException, Body, ConflictException, Controller, Get, Post } from '@nestjs/common';
+import { z } from 'zod';
+import { Roles } from './auth';
+import { Database } from './database';
+import { code, id, parse, text } from './validation';
+
+const areaSchema = z.strictObject({ code: code(30), name: text(120) });
+const warehouseSchema = z.strictObject({ area_id: id, name: text(120), kind: z.enum(['equipment', 'supplies']) });
+const fixedSchema = z.strictObject({ code: code(60), name: text(160) });
+
+@Controller()
+export class CatalogController {
+  constructor(private readonly db: Database) {}
+
+  @Get('areas')
+  areas() {
+    return this.db.rows('SELECT id, code, name FROM areas ORDER BY name');
+  }
+
+  @Post('areas')
+  @Roles('admin')
+  async createArea(@Body() body: unknown) {
+    const { code, name } = parse(areaSchema, body);
+    return (await this.db.rows('INSERT INTO areas(code, name) VALUES ($1,$2) RETURNING *', [code, name]))[0];
+  }
+
+  @Get('warehouses')
+  warehouses() {
+    return this.db.rows(`SELECT w.id, w.area_id, w.name, w.kind, a.name AS area_name
+      FROM warehouses w JOIN areas a ON a.id = w.area_id ORDER BY a.name, w.name`);
+  }
+
+  @Post('warehouses')
+  @Roles('admin')
+  async createWarehouse(@Body() body: unknown) {
+    const { area_id, name, kind } = parse(warehouseSchema, body);
+    return (await this.db.rows(`INSERT INTO warehouses(area_id, name, kind)
+      VALUES ($1,$2,$3) RETURNING id, area_id, name, kind`, [area_id, name, kind]))[0];
+  }
+
+  @Get('fixed-assets')
+  fixedAssets() {
+    return this.db.rows(`SELECT f.*, a.tag AS equipment_tag FROM fixed_assets f
+      LEFT JOIN assets a ON a.fixed_asset_id = f.id ORDER BY f.code`);
+  }
+
+  @Post('fixed-assets')
+  @Roles('admin', 'operator')
+  async createFixed(@Body() body: unknown) {
+    const { code, name } = parse(fixedSchema, body);
+    return (await this.db.rows(`INSERT INTO fixed_assets(code, name, source)
+      VALUES ($1,$2,'manual') RETURNING *`, [code, name]))[0];
+  }
+
+  @Post('fixed-assets/import')
+  @Roles('admin')
+  async importFixed(@Body() body: unknown) {
+    const records = parse(z.strictObject({ records: z.array(fixedSchema).min(1).max(1000) }), body).records;
+    const codes = new Set(records.map(record => record.code));
+    if (codes.size !== records.length) throw new ConflictException('El archivo contiene códigos de Activos Fijos repetidos.');
+    const [result] = await this.db.rows<{ imported: number }>(`WITH input AS (
+        SELECT code, name FROM jsonb_to_recordset($1::jsonb) AS x(code text, name text)
+      ), imported AS (
+        INSERT INTO fixed_assets(code, name, source) SELECT code, name, 'csv' FROM input ORDER BY code
+        ON CONFLICT (code) DO UPDATE SET name = excluded.name, source = 'csv', updated_at = now()
+        RETURNING id
+      ) SELECT count(*)::int AS imported FROM imported`, [JSON.stringify(records)]);
+    if (!result) throw new BadRequestException('No se pudo importar el catálogo.');
+    return result;
+  }
+}
