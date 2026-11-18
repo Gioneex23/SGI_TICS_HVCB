@@ -97,8 +97,8 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   await request('/users', { session: readerSession, status: 403 });
   await request('/areas', { method: 'POST', body: { code: 'TEST', name: 'Consulta' }, session: readerSession, status: 403 });
 
-  const { data: areas } = await request('/areas');
-  const { data: warehouses } = await request('/warehouses');
+  const { data: { items: areas } } = await request('/areas');
+  const { data: { items: warehouses } } = await request('/warehouses');
   const tic = areas.find(area => area.code === 'TIC').id;
   const equipment = warehouses.find(warehouse => warehouse.area_id === tic && warehouse.kind === 'equipment').id;
   const supplies = warehouses.find(warehouse => warehouse.area_id === tic && warehouse.kind === 'supplies').id;
@@ -119,7 +119,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
 
   await post('/fixed-assets/import', { records: [{ code: 'af-qa', name: 'Activo de prueba' }] });
   await post('/fixed-assets/import', { records: [{ code: 'AF-X', name: 'Uno' }, { code: 'af-x', name: 'Dos' }] }, 409);
-  const { data: fixed } = await request('/fixed-assets');
+  const { data: { items: fixed } } = await request('/fixed-assets');
   const fixedId = fixed.find(asset => asset.code === 'AF-QA').id;
   const equipmentBody = { tag: 'qa-1', name: 'Equipo de prueba', category: 'Computador', serial: null,
     area_id: tic, warehouse_id: equipment, fixed_asset_id: fixedId };
@@ -148,10 +148,10 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   await post('/costs', { asset_id: asset.id, ticket_id: ticket.id, kind: 'replacement', amount: '23.50',
     description: 'Fuente de prueba', incurred_on: future });
   await patch(change, { status: 'resolved', detail: 'Fuente sustituida y comprobada' });
-  const { data: events } = await request('/tickets/' + ticket.id + '/history');
+  const { data: { items: events } } = await request('/tickets/' + ticket.id + '/history');
   assert.deepEqual(events.map(event => event.status), ['resolved','in_progress','open']);
   await patch('/assets/' + asset.id, { ...equipmentBody, area_id: ward.id, warehouse_id: null });
-  const { data: history } = await request('/assets/' + asset.id + '/history');
+  const { data: { items: history } } = await request('/assets/' + asset.id + '/history');
   assert.ok(['registered','loaned','returned','repair_started','repair_completed','cost_recorded','transferred','updated']
     .every(kind => history.some(event => event.kind === kind)));
   await post('/assets/' + asset.id + '/retire', { reason: 'Equipo obsoleto' });
@@ -164,7 +164,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const movements = await Promise.all(Array.from({ length: 2 }, () =>
     request('/stock/movements', { method: 'POST', body: movement, status: null })));
   assert.deepEqual(movements.map(result => result.status).sort(), [201,409]);
-  const { data: ledger } = await request('/stock/movements');
+  const { data: { items: ledger } } = await request('/stock/movements');
   assert.deepEqual(ledger.filter(row => row.supply_id === supply.id).map(row => row.balance), [0,2]);
 
   for (const type of ['inventory','loans','tickets','costs','history','stock','movements']) {
@@ -176,6 +176,40 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.equal(dateReport.rows.length, 1);
   assert.equal(dateReport.rows[0][5], '23.50');
   await request('/reports?type=costs&from=2026-02-01&to=2026-01-01', { status: 400 });
+
+  const { data: scale } = await post('/areas', { code: 'PAGES', name: 'Área de paginación' });
+  const sample = { ...equipmentBody, area_id: scale.id, warehouse_id: null, fixed_asset_id: null };
+  for (let n = 1; n <= 24; n++) {
+    await post('/assets', { ...sample, tag: 'PAGES-' + String(n).padStart(2,'0'),
+      name: n === 24 ? '=FÓRMULA' : 'Equipo de paginación' });
+  }
+  const path = '/assets?area=' + scale.id;
+  const { data: firstPage } = await request(path + '&page=1');
+  const { data: secondPage } = await request(path + '&page=2');
+  assert.deepEqual([firstPage.page, firstPage.pageSize, firstPage.total, firstPage.items.length], [1,20,24,20]);
+  assert.deepEqual([secondPage.page, secondPage.total, secondPage.items.length], [2,24,4]);
+  assert.equal(new Set([...firstPage.items, ...secondPage.items].map(item => item.id)).size, 24);
+  assert.equal((await request(path + '&page=999')).data.page, 2);
+  await request(path + '&page=0', { status: 400 });
+  const { data: foundPage } = await request(path + '&q=formula');
+  assert.deepEqual(foundPage.items.map(item => item.tag), ['PAGES-24']);
+  const picker = '/assets/options?purpose=ticket&area=' + scale.id;
+  assert.equal((await request(picker)).data.length, 10);
+  assert.equal((await request(picker + '&q=formula')).data[0].label, 'PAGES-24 · =FÓRMULA');
+  await post('/assets/' + foundPage.items[0].id + '/retire', { reason: 'Validar opciones de tickets' });
+  assert.equal((await request(picker + '&q=formula')).data.length, 0);
+
+  const preview = '/reports?type=inventory&area=' + scale.id;
+  assert.deepEqual((await request(preview + '&page=2')).data.rows.length, 4);
+  const exported = await fetch(origin + '/api/reports/export?type=inventory&area=' + scale.id, {
+    headers: { Cookie: cookie }, signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-disposition'), /attachment/);
+  const csv = await exported.text();
+  assert.equal(csv.trimEnd().split('\r\n').length, 25);
+  assert.match(csv, /"'=FÓRMULA"/);
+
   await post('/auth/logout', {}, 204);
   await request('/auth/me', { status: 401 });
 });

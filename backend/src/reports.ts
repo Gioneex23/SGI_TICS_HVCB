@@ -1,9 +1,9 @@
-import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { Database } from './database';
-import { date, id, localDate, parse } from './validation';
-
-const areaFilter = z.string().regex(/^\d+$/).transform(Number).pipe(id).optional();
+import { date, localDate, parse } from './validation';
+import { getPage, pageNumber, queryId } from './listing';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -11,7 +11,7 @@ export class DashboardController {
 
   @Get()
   async summary(@Query('area') area: unknown) {
-    const areaId = parse(areaFilter, area) ?? null;
+    const areaId = parse(queryId, area) ?? null;
     const today = localDate();
     const [result] = await this.db.rows(`WITH inv AS (
         SELECT count(*)::int AS total_assets,
@@ -52,51 +52,51 @@ const reports = {
     columns: ['Código TIC','Equipo','Categoría','Serie','Área','Bodega','Activo fijo','Estado'],
     sql: `SELECT a.tag,a.name,a.category,a.serial,d.name AS area,w.name AS warehouse,f.code AS fixed_asset,a.status
       FROM assets a JOIN areas d ON d.id=a.area_id LEFT JOIN warehouses w ON w.id=a.warehouse_id
-      LEFT JOIN fixed_assets f ON f.id=a.fixed_asset_id WHERE ($1::int IS NULL OR a.area_id=$1)
-      ORDER BY a.tag`,
+      LEFT JOIN fixed_assets f ON f.id=a.fixed_asset_id WHERE ($1::int IS NULL OR a.area_id=$1)`,
+    order: 'a.tag',
   },
   loans: {
     columns: ['Préstamo','Código TIC','Persona o servicio','Área','Salida','Vencimiento','Devolución','Nota de salida','Nota de devolución'],
     sql: `SELECT l.id,a.tag,l.borrower,d.name AS area,l.checked_out_at,l.due_on::text,l.returned_at,l.note,l.return_note
       FROM loans l JOIN assets a ON a.id=l.asset_id JOIN areas d ON d.id=l.area_id
-      WHERE ($1::int IS NULL OR l.area_id=$1) AND ${datePredicate(localDay('l.checked_out_at'))}
-      ORDER BY l.checked_out_at DESC,l.id DESC`,
+      WHERE ($1::int IS NULL OR l.area_id=$1) AND ${datePredicate(localDay('l.checked_out_at'))}`,
+    order: 'l.checked_out_at DESC,l.id DESC',
   },
   tickets: {
     columns: ['Ticket','Asunto','Descripción','Área','Código TIC','Tipo','Prioridad','Estado','Creación','Cierre','Solución'],
     sql: `SELECT t.id,t.title,t.description,d.name AS area,a.tag,t.kind,t.priority,t.status,t.created_at,t.resolved_at,t.resolution
       FROM tickets t JOIN areas d ON d.id=t.area_id LEFT JOIN assets a ON a.id=t.asset_id
-      WHERE ($1::int IS NULL OR t.area_id=$1) AND ${datePredicate(localDay('t.created_at'))}
-      ORDER BY t.created_at DESC,t.id DESC`,
+      WHERE ($1::int IS NULL OR t.area_id=$1) AND ${datePredicate(localDay('t.created_at'))}`,
+    order: 't.created_at DESC,t.id DESC',
   },
   costs: {
     columns: ['Costo','Código TIC','Ticket','Área','Tipo','Monto USD','Fecha','Concepto'],
     sql: `SELECT c.id,a.tag,c.ticket_id,d.name AS area,c.kind,c.amount,c.incurred_on::text,c.description
       FROM costs c JOIN assets a ON a.id=c.asset_id JOIN areas d ON d.id=c.area_id
-      WHERE ($1::int IS NULL OR c.area_id=$1) AND ${datePredicate('c.incurred_on')}
-      ORDER BY c.incurred_on DESC,c.id DESC`,
+      WHERE ($1::int IS NULL OR c.area_id=$1) AND ${datePredicate('c.incurred_on')}`,
+    order: 'c.incurred_on DESC,c.id DESC',
   },
   history: {
     columns: ['Registro','Código TIC','Área','Evento','Detalle','Responsable','Fecha'],
     sql: `SELECT h.id,a.tag,d.name AS area,h.kind,h.detail,u.name AS actor,h.created_at
       FROM asset_history h JOIN assets a ON a.id=h.asset_id JOIN areas d ON d.id=h.area_id JOIN users u ON u.id=h.actor_id
-      WHERE ($1::int IS NULL OR h.area_id=$1) AND ${datePredicate(localDay('h.created_at'))}
-      ORDER BY h.created_at DESC,h.id DESC`,
+      WHERE ($1::int IS NULL OR h.area_id=$1) AND ${datePredicate(localDay('h.created_at'))}`,
+    order: 'h.created_at DESC,h.id DESC',
   },
   stock: {
     columns: ['SKU','Suministro','Unidad','Área','Bodega','Existencia','Mínimo'],
     sql: `SELECT p.sku,p.name,p.unit,d.name AS area,w.name AS warehouse,s.quantity,s.minimum
       FROM stock s JOIN supplies p ON p.id=s.supply_id JOIN warehouses w ON w.id=s.warehouse_id
-      JOIN areas d ON d.id=w.area_id WHERE ($1::int IS NULL OR w.area_id=$1)
-      ORDER BY d.name,w.name,p.name`,
+      JOIN areas d ON d.id=w.area_id WHERE ($1::int IS NULL OR w.area_id=$1)`,
+    order: 'd.name,w.name,p.name,w.id,p.id',
   },
   movements: {
     columns: ['Movimiento','SKU','Suministro','Área','Bodega','Variación','Saldo','Motivo','Responsable','Fecha'],
     sql: `SELECT m.id,p.sku,p.name,d.name AS area,w.name AS warehouse,m.delta,m.balance,m.reason,u.name AS actor,m.created_at
       FROM stock_movements m JOIN supplies p ON p.id=m.supply_id JOIN warehouses w ON w.id=m.warehouse_id
       JOIN areas d ON d.id=w.area_id JOIN users u ON u.id=m.actor_id
-      WHERE ($1::int IS NULL OR w.area_id=$1) AND ${datePredicate(localDay('m.created_at'))}
-      ORDER BY m.created_at DESC,m.id DESC`,
+      WHERE ($1::int IS NULL OR w.area_id=$1) AND ${datePredicate(localDay('m.created_at'))}`,
+    order: 'm.created_at DESC,m.id DESC',
   },
 };
 
@@ -113,21 +113,18 @@ const timestamp = new Intl.DateTimeFormat('es-EC', {
   timeZone: 'America/Guayaquil', dateStyle: 'short', timeStyle: 'short',
 });
 
-@Controller('reports')
-export class ReportsController {
-  constructor(private readonly db: Database) {}
+const reportQuery = z.strictObject({
+  type: z.enum(['inventory','loans','tickets','costs','history','stock','movements']),
+  area: queryId, from: date.optional(), to: date.optional(), page: pageNumber,
+});
 
-  @Get()
-  async report(@Query() query: unknown) {
-    const { type, area, from, to } = parse(z.strictObject({
-      type: z.enum(['inventory','loans','tickets','costs','history','stock','movements']),
-      area: areaFilter, from: date.optional(), to: date.optional(),
-    }), query);
-    if (from && to && from > to) throw new BadRequestException('La fecha inicial debe ser anterior o igual a la final.');
-    const { columns, sql } = reports[type];
-    const rows = await this.db.rows(sql, type === 'inventory' || type === 'stock'
-      ? [area ?? null] : [area ?? null,from ?? null,to ?? null]);
-    return { columns, rows: rows.map(row => Object.entries(row).map(([key, value]) => {
+function describeReport(query: unknown) {
+  const { type, area, from, to, page } = parse(reportQuery, query);
+  if (from && to && from > to) throw new BadRequestException('La fecha inicial debe ser anterior o igual a la final.');
+  const params = type === 'inventory' || type === 'stock' ? [area ?? null] : [area ?? null,from ?? null,to ?? null];
+  return {
+    ...reports[type], type, page, params,
+    format: (row: Record<string, unknown>) => Object.entries(row).map(([key, value]) => {
       if (value instanceof Date) return timestamp.format(value);
       if (value && ['status','kind','priority'].includes(key)) {
         if (type === 'history' && value === 'loaned') return 'Préstamo';
@@ -135,6 +132,62 @@ export class ReportsController {
         return statusLabels[String(value)] ?? value;
       }
       return value;
-    })) };
+    }),
+  };
+}
+
+function csvLine(fields: unknown[]) {
+  return fields.map(value => {
+    const text = String(value ?? '');
+    const safe = typeof value === 'string' && /^[=+\-@\t\r]/.test(value) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  }).join(',') + '\r\n';
+}
+
+async function writeChunk(response: Response, data: string) {
+  if (response.destroyed || response.write(data)) return;
+  await new Promise<void>(resolve => {
+    const resume = () => {
+      response.off('drain', resume);
+      response.off('close', resume);
+      resolve();
+    };
+    response.once('drain', resume);
+    response.once('close', resume);
+  });
+}
+
+@Controller('reports')
+export class ReportsController {
+  constructor(private readonly db: Database) {}
+
+  @Get()
+  async report(@Query() query: unknown) {
+    const { columns, sql, order, params, page, format } = describeReport(query);
+    const { items, ...result } = await getPage(this.db, sql, order, params, page);
+    return { columns, rows: items.map(format), ...result };
+  }
+
+  @Get('export')
+  async exportReport(@Query() query: unknown, @Res() response: Response) {
+    const { columns, sql, order, params, type, format } = describeReport(query);
+    try {
+      await this.db.transaction(async client => {
+        await client.query(`DECLARE hvc_report NO SCROLL CURSOR FOR ${sql} ORDER BY ${order}`, params);
+        response.type('text/csv; charset=utf-8');
+        response.attachment(`hvc-${type}-${localDate()}.csv`);
+        await writeChunk(response, '\ufeff' + csvLine(columns));
+        while (!response.destroyed) {
+          const { rows } = await client.query('FETCH FORWARD 500 FROM hvc_report');
+          if (!rows.length) break;
+          await writeChunk(response, rows.map(row => csvLine(format(row))).join(''));
+          if (rows.length < 500) break;
+        }
+      });
+      response.end();
+    } catch (error) {
+      if (!response.headersSent) throw error;
+      response.destroy(error instanceof Error ? error : undefined);
+    }
   }
 }

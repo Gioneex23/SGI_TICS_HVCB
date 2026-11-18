@@ -1,6 +1,6 @@
 import {
   Body, CanActivate, Controller, createParamDecorator, ExecutionContext, ForbiddenException, Get,
-  HttpCode, HttpException, Injectable, Post, Req, Res, SetMetadata, UnauthorizedException,
+  HttpCode, HttpException, Injectable, Post, Query, Req, Res, SetMetadata, UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import passwords = require('../security/password.cjs');
 import { Database } from './database';
+import { getPage, listQuery, normalizeSearch, searchSql } from './listing';
 import { email, parse, password, Role, roles, text } from './validation';
 
 export interface User {
@@ -122,8 +123,10 @@ export class UsersController {
   constructor(private readonly db: Database) {}
 
   @Get()
-  list() {
-    return this.db.rows('SELECT id, email, name, role FROM users ORDER BY name, id');
+  list(@Query() query: unknown) {
+    const { page, q } = parse(listQuery, query);
+    return getPage(this.db, `SELECT id,email,name,role FROM users WHERE ${searchSql(1,'email','name')}`,
+      'name,id', [normalizeSearch(q)], page);
   }
 
   @Post()

@@ -1,7 +1,7 @@
 import { ChevronDown, Inbox, Plus, Search, X } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { errorText, Load } from './api';
-import type { EventRow } from './api';
+import type { EventRow, Page, PageInfo } from './api';
 import { dateTime, labels } from './format';
 
 export function NewButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
@@ -12,7 +12,7 @@ export function Badge({ value }: { value: string }) {
 }
 export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
   return <label className="search"><Search size={17} /><input type="search" value={value} onChange={event => onChange(event.target.value)}
-    aria-label={placeholder} placeholder={placeholder} /></label>;
+    maxLength={200} aria-label={placeholder} placeholder={placeholder} /></label>;
 }
 export function Filter({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
   return <label className="filter"><span className="sr-only">{label}</span><select value={value} onChange={event => onChange(event.target.value)}>
@@ -34,22 +34,31 @@ export function Await<T>({ load, children }: { load: Load<T>; children: (data: T
   return <>{children(load.data)}</>;
 }
 interface Column<T> { header: string; cell: (row: T) => ReactNode; }
-export function Table<T>({ rows, columns, rowKey }: { rows: T[]; columns: Column<T>[]; rowKey: (row: T, index: number) => string | number }) {
-  const [page, setPage] = useState(0);
-  const pageSize = 12;
-  const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
-  const current = Math.min(page, last);
+interface TableProps<T> { rows: T[]; columns: Column<T>[]; rowKey: (row: T, index: number) => string | number }
+export function Table<T>({ rows, columns, rowKey }: TableProps<T>) {
   if (!rows.length) return <Empty />;
   return <><div className="table-scroll" tabIndex={0} role="region" aria-label="Tabla de resultados"><table>
     <thead><tr>{columns.map(column => <th key={column.header} scope="col">{column.header}</th>)}</tr></thead>
-    <tbody>{rows.slice(current * pageSize, (current + 1) * pageSize).map((row, index) => <tr key={rowKey(row, current * pageSize + index)}>
+    <tbody>{rows.map((row, index) => <tr key={rowKey(row, index)}>
       {columns.map(column => <td key={column.header}>{column.cell(row)}</td>)}
     </tr>)}</tbody>
-  </table></div>{last > 0 && <div className="pagination">
-    <span>{current * pageSize + 1}–{Math.min((current + 1) * pageSize, rows.length)} de {rows.length}</span>
-    <button className="button small" disabled={!current} onClick={() => setPage(current - 1)}>Anterior</button>
-    <button className="button small" disabled={current === last} onClick={() => setPage(current + 1)}>Siguiente</button>
-  </div>}</>;
+  </table></div></>;
+}
+
+export function Pagination({ data, onPage }: { data: PageInfo; onPage: (page: number) => void }) {
+  const { page, pageSize, total } = data;
+  if (total <= pageSize) return null;
+  const last = Math.ceil(total / pageSize);
+  return <nav className="pagination" aria-label="Paginación">
+    <span>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} de {total} · Página {page} de {last}</span>
+    <button type="button" className="button small" disabled={page <= 1} onClick={() => onPage(page - 1)}>Anterior</button>
+    <button type="button" className="button small" disabled={page >= last} onClick={() => onPage(page + 1)}>Siguiente</button>
+  </nav>;
+}
+
+export function PagedTable<T>({ data, onPage, ...table }: Omit<TableProps<T>, 'rows'> &
+  { data: Page<T>; onPage: (page: number) => void }) {
+  return <><Table rows={data.items} {...table} /><Pagination data={data} onPage={onPage} /></>;
 }
 export function Cell({ primary, secondary }: { primary: ReactNode; secondary?: ReactNode }) {
   return <div className="cell"><strong>{primary}</strong>{secondary && <small>{secondary}</small>}</div>;
@@ -90,7 +99,6 @@ export function Form({ submit, done, close, children, submitLabel = 'Guardar', d
 }
 export const input = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 export const optional = (form: FormData, key: string) => input(form, key) || null;
-export const optionalId = (form: FormData, key: string) => Number(input(form, key)) || null;
 export function Timeline({ rows }: { rows: EventRow[] }) {
   return rows.length ? <ol className="timeline">{rows.map(row => <li key={row.id}>
     <strong>{row.status ? labels[row.status] : row.kind === 'loaned' ? 'Préstamo' : labels[row.kind ?? '']}</strong>

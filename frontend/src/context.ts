@@ -1,11 +1,10 @@
 import { createContext, useContext } from 'react';
-import type { Area, User, Warehouse } from './api';
+import type { Choice, User } from './api';
 
 export interface Workspace {
   user: User;
   area: string;
-  areas: Area[];
-  warehouses: Warehouse[];
+  selectedArea: Choice | null;
   version: number;
   saved: (message: string) => void;
 }

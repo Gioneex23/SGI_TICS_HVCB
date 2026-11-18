@@ -2,17 +2,22 @@ import {
   AlignLeft, Box, Boxes, ChartNoAxesCombined, ChevronRight, ClipboardList, Cross, DoorOpen,
   FileBarChart2, HardDrive, LayoutDashboard, LogOut, ReceiptText, Settings, Ticket, X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
-import { api, ApiError, Area, errorText, User, useData, Warehouse } from './api';
-import { FixedAssetsPage, SettingsPage } from './catalog';
+import { FormEvent, lazy, Suspense, useEffect, useState } from 'react';
+import { api, ApiError, Choice, errorText, User } from './api';
 import { WorkspaceContext } from './context';
-import { DashboardPage } from './dashboard';
 import { labels } from './format';
-import { AssetsPage, LoansPage } from './inventory';
-import { ReportsPage } from './reports';
-import { CostsPage, TicketsPage } from './support';
-import { Field, Filter, input, Message } from './ui';
-import { WarehousesPage } from './warehouse';
+import { Field, input, Message } from './ui';
+import { RemotePicker } from './picker';
+
+const DashboardPage = lazy(() => import('./dashboard').then(module => ({ default: module.DashboardPage })));
+const AssetsPage = lazy(() => import('./inventory').then(module => ({ default: module.AssetsPage })));
+const LoansPage = lazy(() => import('./loans').then(module => ({ default: module.LoansPage })));
+const TicketsPage = lazy(() => import('./support').then(module => ({ default: module.TicketsPage })));
+const CostsPage = lazy(() => import('./costs').then(module => ({ default: module.CostsPage })));
+const WarehousesPage = lazy(() => import('./warehouse').then(module => ({ default: module.WarehousesPage })));
+const FixedAssetsPage = lazy(() => import('./catalog').then(module => ({ default: module.FixedAssetsPage })));
+const SettingsPage = lazy(() => import('./settings').then(module => ({ default: module.SettingsPage })));
+const ReportsPage = lazy(() => import('./reports').then(module => ({ default: module.ReportsPage })));
 
 const pages = [
   { id: 'panel', title: 'Panel de inventario', label: 'Panel general', icon: LayoutDashboard, group: 'General',
@@ -85,14 +90,13 @@ function Login({ onLogin, initialError }: { onLogin: (user: User) => void; initi
 
 function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [route, setRoute] = useState(getRoute);
-  const [area, setArea] = useState('');
+  const [selectedArea, setArea] = useState<Choice | null>(null);
+  const area = String(selectedArea?.id ?? '');
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState('');
   const [logoutError, setLogoutError] = useState('');
   const [mobile, setMobile] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const areas = useData<Area[]>('/areas', version, true);
-  const warehouses = useData<Warehouse[]>('/warehouses', version, true);
   const page = pages.find(item => item.id === route && (!item.admin || user.role === 'admin')) ?? pages[0];
   const View = page.View;
 
@@ -140,19 +144,20 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
         <div className="breadcrumb"><button className="icon-button menu-button" aria-label={mobile ? 'Cerrar menú' : 'Abrir menú'}
           aria-controls="nav-principal" aria-expanded={mobile} onClick={() => setMobile(!mobile)}>{mobile ? <X size={22} /> : <AlignLeft size={22} />}</button>
           <span>Gestión TIC</span><ChevronRight size={15} /><strong>{page.label}</strong></div>
-        {page.id !== 'configuracion' && page.id !== 'activos-fijos' && <Filter label="Área de trabajo" value={area} onChange={setArea}>
-          <option value="">Todas las áreas</option>{areas.data?.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
-        </Filter>}
+        {page.id !== 'configuracion' && page.id !== 'activos-fijos' &&
+          <RemotePicker compact label="Área de trabajo" placeholder="Todas las áreas" path="/areas/options"
+            value={selectedArea} onChange={setArea} />}
       </header>
       <main id="contenido" tabIndex={-1} className="main">
         <div className="page-header"><h1>{page.title}</h1><p>{page.description}</p></div>
         {logoutError && <Message>{logoutError}</Message>}
-        {(areas.error || warehouses.error) && <Message>{areas.error ?? warehouses.error}</Message>}
-        {(!areas.data || !warehouses.data) && !areas.error && !warehouses.error
-          ? <p className="loading" role="status">Cargando áreas y bodegas…</p>
-          : <WorkspaceContext.Provider value={{ user, area, version, areas: areas.data ?? [], warehouses: warehouses.data ?? [],
-            saved: message => { setNotice(message); setVersion(current => current + 1); },
-          }}><View key={page.id} /></WorkspaceContext.Provider>}
+        <WorkspaceContext.Provider value={{ user, area, selectedArea, version,
+          saved: message => { setNotice(message); setVersion(current => current + 1); },
+        }}>
+          <Suspense key={page.id} fallback={<p className="loading" role="status">Cargando sección…</p>}>
+            <View key={area} />
+          </Suspense>
+        </WorkspaceContext.Provider>
       </main>
     </div>
     {notice && <div className="toast" role="status">{notice}</div>}
@@ -164,10 +169,15 @@ export default function App() {
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    api<User>('/auth/me', { signal: controller.signal }).then(setUser, failure => {
+    queueMicrotask(() => {
       if (controller.signal.aborted) return;
-      if (!(failure instanceof ApiError && failure.status === 401)) setError(errorText(failure));
-      setUser(null);
+      api<User>('/auth/me', { signal: controller.signal }).then(account => {
+        if (!controller.signal.aborted) setUser(account);
+      }, failure => {
+        if (controller.signal.aborted) return;
+        if (!(failure instanceof ApiError && failure.status === 401)) setError(errorText(failure));
+        setUser(null);
+      });
     });
     function expired() { setError('Tu sesión venció. Inicia sesión de nuevo.'); setUser(null); }
     window.addEventListener('session-expired', expired);

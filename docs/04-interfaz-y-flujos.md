@@ -4,15 +4,19 @@
 | --- | --- |
 | `main.tsx` | Monta React y carga los estilos. |
 | `app.tsx` | Gestiona la sesión, navegación, área de trabajo y avisos de confirmación. |
-| `api.ts` | Centraliza las solicitudes, tipos de respuesta y estados de carga. |
+| `api.ts` | Centraliza las solicitudes, tipos de respuesta, paginación y estados de carga. |
 | `context.ts` | Comparte el usuario, el filtro y el catálogo de áreas y bodegas entre pantallas. |
-| `format.ts` | Da formato a fechas, moneda y estados. Implementa búsquedas que ignoran acentos. |
+| `format.ts` | Da formato a fechas, moneda y estados. |
 | `ui.tsx` | Proporciona controles de formulario, ventanas, tablas paginadas e historial. |
 | `dashboard.tsx` | Muestra indicadores, distribución del inventario, alertas y tickets recientes. |
-| `inventory.tsx` | Implementa alta, edición, historial, baja, préstamos y devoluciones. |
-| `support.tsx` | Implementa alta y seguimiento de tickets, reparaciones y costos. |
+| `inventory.tsx` | Implementa alta, edición, historial y baja de equipos. |
+| `loans.tsx` | Registra préstamos y devoluciones. |
+| `support.tsx` | Implementa alta y seguimiento de tickets y reparaciones. |
+| `costs.tsx` | Registra y consulta gastos de equipos. |
 | `warehouse.tsx` | Muestra equipos almacenados, suministros, existencias y movimientos. |
-| `catalog.tsx` | Implementa el catálogo patrimonial, su importación CSV y la administración de áreas, bodegas y usuarios. |
+| `catalog.tsx` | Implementa el catálogo patrimonial y su importación CSV. |
+| `settings.tsx` | Administra áreas, bodegas y usuarios. |
+| `picker.tsx` | Muestra hasta diez opciones por búsqueda en los selectores. |
 | `reports.tsx` | Permite elegir el informe, previsualizarlo y exportarlo a CSV. |
 | `styles.css` | Define estilos y adaptación a pantallas pequeñas. |
 

@@ -8,6 +8,7 @@ La API usa el prefijo `/api`. Las escrituras reciben JSON. Inicio de sesión ent
 | `app.module.ts` | Registra los controladores, la guardia global y la ruta de salud. |
 | `database.ts` | Administra el pool y las transacciones con reversión. |
 | `validation.ts` | Valida identificadores, fechas, textos, credenciales y reglas comunes con Zod. |
+| `listing.ts` | Normaliza las búsquedas y limita los listados a una página de hasta 20 filas. |
 | `auth.ts` | Controla autenticación, sesiones, protección frente a intentos repetidos por instancia y alta de usuarios. |
 | `catalog.ts` | Administra áreas, bodegas y el catálogo de Activos Fijos. |
 | `inventory.ts` | Registra equipos, traslados, bajas, préstamos, devoluciones y su historial. |
@@ -23,6 +24,8 @@ La API usa el prefijo `/api`. Las escrituras reciben JSON. Inicio de sesión ent
 | Soporte y costos | `GET/POST /tickets`, `GET /tickets/:id/history`, `PATCH /tickets/:id/status`, `GET/POST /costs`. |
 | Suministros | `GET/POST /supplies`, `GET/POST /stock`, `GET/POST /stock/movements`. |
 | Seguimiento | `GET /dashboard?area=1`, `GET /reports?type=tickets&area=1&from=2026-01-01&to=2026-01-31`. |
+
+Los listados e historiales aceptan `page` y devuelven `items`, `page`, `pageSize` y `total`. Los listados admiten `q` para buscar en sus campos. La vista previa de reportes devuelve `rows` y `columns` con la misma información de paginación. Los selectores de catálogo ofrecen hasta 10 coincidencias por consulta. La descarga completa se solicita con `GET /reports/export`. Consulta los [ejemplos de paginación y carga](07-paginacion-y-carga.md).
 
 Administración puede hacer todas las operaciones. Operación registra y actualiza inventario, préstamos, tickets, costos, suministros y altas manuales de Activos Fijos. Consulta tiene acceso de lectura. La baja de equipos y la importación de Activos Fijos quedan reservadas a administración.
 

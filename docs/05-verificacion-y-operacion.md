@@ -32,6 +32,6 @@ Para la última orden, define `TEST_DATABASE_URL` con una base PostgreSQL de pru
 
 Puedes crear áreas y bodegas desde **Configuración**. Cada área puede tener equipos, tickets, costos y suministros propios, y los reportes pueden consultarse por área o consolidados. El historial conserva el área original de cada evento.
 
-Para un despliegue con permisos distintos por departamento, incorpora asignaciones de usuario por área a la guardia y a las consultas. Con catálogos grandes, mueve la búsqueda y paginación de listados al servidor, y aplica filtros e índices según las métricas observadas. Revisa el volumen antes de dimensionar API y base de datos.
+Para un despliegue con permisos distintos por departamento, incorpora asignaciones de usuario por área a la guardia y a las consultas. La búsqueda y paginación se ejecutan en PostgreSQL. Revisa el volumen y los planes de consulta antes de dimensionar API y base de datos.
 
 El conector directo a Activos Fijos depende del proveedor y de su contrato de intercambio. Confirma los identificadores patrimoniales, el formato de origen y quién actualiza cada campo antes de activar una sincronización automática con el sistema institucional.

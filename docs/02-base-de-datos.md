@@ -3,6 +3,7 @@
 | Archivo | Función |
 | --- | --- |
 | `database/migrations/001_initial.sql` | Define usuarios, sesiones, áreas, bodegas, equipos, activos fijos, préstamos, tickets, costos y movimientos. Incluye restricciones e índices para proteger la integridad. |
+| `database/migrations/002_list_indexes.sql` | Indexa la ordenación de inventario, tickets y movimientos, y la búsqueda de tickets por equipo. |
 | `database/demo/01-base.sql` | Carga los cuatro equipos iniciales de TIC y ejemplos de sus operaciones. |
 | `database/demo/02-escenarios.sql` | Agrega tres áreas, doce equipos y casos de préstamos vencidos, reparaciones, costos y stock bajo o agotado. |
 | `database/database.mjs` | Ejecuta migraciones y datos iniciales en transacciones con un bloqueo compartido. Registra las migraciones aplicadas. El seed conserva usuarios y datos existentes. |

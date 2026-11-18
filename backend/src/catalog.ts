@@ -1,7 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Post } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { Roles } from './auth';
 import { Database } from './database';
+import { areaQuery, getPage, listQuery, normalizeSearch, OPTION_LIMIT, queryId, searchQuery, searchSql } from './listing';
 import { code, id, parse, text } from './validation';
 
 const areaSchema = z.strictObject({ code: code(30), name: text(120) });
@@ -13,8 +14,17 @@ export class CatalogController {
   constructor(private readonly db: Database) {}
 
   @Get('areas')
-  areas() {
-    return this.db.rows('SELECT id, code, name FROM areas ORDER BY name');
+  areas(@Query() query: unknown) {
+    const { page, q } = parse(listQuery, query);
+    return getPage(this.db, `SELECT id,code,name FROM areas WHERE ${searchSql(1,'code','name')}`,
+      'name,id', [normalizeSearch(q)], page);
+  }
+
+  @Get('areas/options')
+  areaOptions(@Query('q') requested: unknown) {
+    const q = parse(searchQuery, requested);
+    return this.db.rows(`SELECT id,code || ' · ' || name AS label FROM areas
+      WHERE ${searchSql(1,'code','name')} ORDER BY name,id LIMIT ${OPTION_LIMIT}`, [normalizeSearch(q)]);
   }
 
   @Post('areas')
@@ -25,9 +35,22 @@ export class CatalogController {
   }
 
   @Get('warehouses')
-  warehouses() {
-    return this.db.rows(`SELECT w.id, w.area_id, w.name, w.kind, a.name AS area_name
-      FROM warehouses w JOIN areas a ON a.id = w.area_id ORDER BY a.name, w.name`);
+  warehouses(@Query() query: unknown) {
+    const { area, page, q } = parse(areaQuery, query);
+    return getPage(this.db, `SELECT w.id,w.area_id,w.name,w.kind,a.name AS area_name
+      FROM warehouses w JOIN areas a ON a.id=w.area_id WHERE ($1::int IS NULL OR w.area_id=$1)
+        AND ${searchSql(2,'w.name','a.name')}`, 'a.name,w.name,w.id', [area ?? null,normalizeSearch(q)], page);
+  }
+
+  @Get('warehouses/options')
+  warehouseOptions(@Query() query: unknown) {
+    const { area, kind, q } = parse(z.strictObject({
+      area: queryId, kind: z.enum(['equipment','supplies']), q: searchQuery,
+    }), query);
+    return this.db.rows(`SELECT w.id,w.name AS label,a.name AS description
+      FROM warehouses w JOIN areas a ON a.id=w.area_id
+      WHERE ($1::int IS NULL OR w.area_id=$1) AND w.kind=$2 AND ${searchSql(3,'w.name','a.name')}
+      ORDER BY a.name,w.name,w.id LIMIT ${OPTION_LIMIT}`, [area ?? null,kind,normalizeSearch(q)]);
   }
 
   @Post('warehouses')
@@ -39,9 +62,20 @@ export class CatalogController {
   }
 
   @Get('fixed-assets')
-  fixedAssets() {
-    return this.db.rows(`SELECT f.*, a.tag AS equipment_tag FROM fixed_assets f
-      LEFT JOIN assets a ON a.fixed_asset_id = f.id ORDER BY f.code`);
+  fixedAssets(@Query() query: unknown) {
+    const { page, q } = parse(listQuery, query);
+    return getPage(this.db, `SELECT f.*,a.tag AS equipment_tag FROM fixed_assets f
+      LEFT JOIN assets a ON a.fixed_asset_id=f.id WHERE ${searchSql(1,'f.code','f.name','a.tag')}`,
+      'f.code,f.id', [normalizeSearch(q)], page);
+  }
+
+  @Get('fixed-assets/options')
+  fixedOptions(@Query() query: unknown) {
+    const { asset, q } = parse(z.strictObject({ asset: queryId, q: searchQuery }), query);
+    return this.db.rows(`SELECT f.id,f.code || ' · ' || f.name AS label FROM fixed_assets f
+      LEFT JOIN assets a ON a.fixed_asset_id=f.id
+      WHERE (a.id IS NULL OR a.id=$1) AND ${searchSql(2,'f.code','f.name')}
+      ORDER BY f.code,f.id LIMIT ${OPTION_LIMIT}`, [asset ?? null,normalizeSearch(q)]);
   }
 
   @Post('fixed-assets')

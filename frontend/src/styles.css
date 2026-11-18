@@ -200,3 +200,24 @@ dialog::backdrop { background: #112b32a6; }
   .breadcrumb > span, .breadcrumb > svg { display: none; }
   .topbar .filter { max-width: 55%; }
 }
+
+.remote-picker { position: relative; min-width: 0; }
+.remote-picker-compact { width: min(250px, 100%); }
+.topbar .remote-picker { z-index: 3; }
+.picker-label { display: block; margin-bottom: 5px; font-size: .83rem; color: #324b4e; font-weight: 625; }
+.picker-input { position: relative; }
+.picker-input input { width: 100%; min-height: 38px; border: 1px solid #cddadb; border-radius: 7px; padding: 8px 34px 8px 10px; background: white; color: var(--ink); font-size: .88rem; }
+.picker-input > svg { position: absolute; right: 10px; top: 11px; pointer-events: none; color: var(--muted); }
+.picker-clear { position: absolute; border: 0; background: transparent; color: var(--muted); right: 3px; top: 4px; height: 30px; width: 29px; display: grid; place-items: center; border-radius: 5px; }
+.picker-clear:hover { background: #eff5f4; }
+.picker-popup { position: absolute; z-index: 4; width: 100%; margin-top: 4px; background: white; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 6px 17px #10282d23; overflow: hidden; }
+.picker-popup ul { list-style: none; max-height: 240px; overflow-y: auto; margin: 0; padding: 0; }
+.picker-popup li { cursor: pointer; padding: 7px 10px; font-size: .86rem; overflow-wrap: anywhere; }
+.picker-popup li:hover, .picker-popup li.active { background: #e2f2ed; }
+.picker-popup li small { display: block; margin-top: 2px; color: var(--muted); }
+.picker-popup p { padding: 8px 10px; color: var(--muted); font-size: .83rem; }
+.card:has(.picker-popup) { overflow: visible; }
+dialog .picker-popup { position: relative; }
+@media (max-width: 510px) {
+  .topbar .remote-picker { max-width: 55%; }
+}

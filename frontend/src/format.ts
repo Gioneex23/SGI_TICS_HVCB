@@ -20,9 +20,3 @@ export const dateTime = (value?: string | null) => value ? time.format(new Date(
 export const dateOnly = (value?: string | null) => value ? day.format(new Date(value + 'T00:00:00Z')) : '—';
 export const today = () => isoDay.format(new Date());
 export const money = (value: string | number) => currency.format(Number(value));
-
-export function matches(query: string, ...values: (string | null | undefined)[]) {
-  const normal = (value: string) => value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
-  const search = normal(query.trim());
-  return !search || values.some(value => value && normal(value).includes(search));
-}

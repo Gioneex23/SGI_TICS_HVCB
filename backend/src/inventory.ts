@@ -1,10 +1,11 @@
 import {
-  BadRequestException, Body, ConflictException, Controller, Get, Param, ParseIntPipe, Patch, Post,
+  BadRequestException, Body, ConflictException, Controller, Get, Param, ParseIntPipe, Patch, Post, Query,
 } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { CurrentUser, Roles, User } from './auth';
 import { Database } from './database';
+import { areaQuery, getPage, normalizeSearch, OPTION_LIMIT, pageNumber, queryId, searchQuery, searchSql } from './listing';
 import { code, date, found, id, localDate, parse, text } from './validation';
 
 const assetSchema = z.strictObject({
@@ -48,20 +49,43 @@ export class AssetsController {
   constructor(private readonly db: Database) {}
 
   @Get()
-  list() {
-    return this.db.rows(`SELECT a.id, a.tag, a.name, a.category, a.serial, a.status, a.area_id, a.warehouse_id,
+  list(@Query() query: unknown) {
+    const { area, warehouse, stored, status, page, q } = parse(areaQuery.extend({
+      warehouse: queryId, stored: z.literal('true').optional(),
+      status: z.enum(['available','loaned','maintenance','retired']).optional(),
+    }), query);
+    return getPage(this.db, `SELECT a.id, a.tag, a.name, a.category, a.serial, a.status, a.area_id, a.warehouse_id,
       a.fixed_asset_id, a.created_at, d.name AS area_name, w.name AS warehouse_name, f.code AS fixed_code
       FROM assets a JOIN areas d ON d.id = a.area_id
       LEFT JOIN warehouses w ON w.id = a.warehouse_id LEFT JOIN fixed_assets f ON f.id = a.fixed_asset_id
-      ORDER BY a.created_at DESC, a.id DESC`);
+      WHERE ($1::int IS NULL OR a.area_id=$1) AND ($2::int IS NULL OR a.warehouse_id=$2)
+        AND (NOT $3::boolean OR a.warehouse_id IS NOT NULL) AND ($4::text IS NULL OR a.status=$4)
+        AND ${searchSql(5,'a.tag','a.name','a.serial','a.category','f.code')}`,
+      'a.created_at DESC,a.id DESC', [area ?? null,warehouse ?? null,!!stored,status ?? null,normalizeSearch(q)], page);
+  }
+
+  @Get('options')
+  options(@Query() query: unknown) {
+    const { area, purpose, q } = parse(z.strictObject({
+      area: queryId, purpose: z.enum(['ticket','loan','cost']), q: searchQuery,
+    }), query);
+    return this.db.rows(`SELECT a.id, a.tag || ' · ' || a.name AS label, d.name AS description
+      FROM assets a JOIN areas d ON d.id=a.area_id
+      WHERE ($1::int IS NULL OR a.area_id=$1 OR ($2='cost' AND EXISTS (
+        SELECT 1 FROM tickets t WHERE t.asset_id=a.id AND t.area_id=$1
+      ))) AND ($2::text <> 'ticket' OR a.status <> 'retired')
+        AND ($2 <> 'loan' OR a.status='available')
+        AND ${searchSql(3,'a.tag','a.name','a.serial')}
+      ORDER BY a.tag,a.id LIMIT ${OPTION_LIMIT}`, [area ?? null,purpose,normalizeSearch(q)]);
   }
 
   @Get(':id/history')
-  async history(@Param('id', ParseIntPipe) assetId: number) {
+  async history(@Param('id', ParseIntPipe) assetId: number, @Query('page') requested: unknown) {
+    const page = parse(pageNumber, requested);
     found((await this.db.rows('SELECT id FROM assets WHERE id=$1', [assetId]))[0], 'El equipo');
-    return this.db.rows(`SELECT h.id,h.kind,h.detail,h.created_at,u.name AS actor_name,a.name AS area_name
+    return getPage(this.db, `SELECT h.id,h.kind,h.detail,h.created_at,u.name AS actor_name,a.name AS area_name
       FROM asset_history h JOIN users u ON u.id=h.actor_id JOIN areas a ON a.id=h.area_id
-      WHERE h.asset_id=$1 ORDER BY h.created_at DESC, h.id DESC`, [assetId]);
+      WHERE h.asset_id=$1`, 'h.created_at DESC,h.id DESC', [assetId], page);
   }
 
   @Post()
@@ -118,11 +142,17 @@ export class LoansController {
   constructor(private readonly db: Database) {}
 
   @Get()
-  list() {
-    return this.db.rows(`SELECT l.id,l.asset_id,l.area_id,l.borrower,l.note,l.due_on::text,l.checked_out_at,
+  list(@Query() query: unknown) {
+    const { area, status, page, q } = parse(areaQuery.extend({
+      status: z.enum(['active','overdue','returned_loan']).optional(),
+    }), query);
+    return getPage(this.db, `SELECT l.id,l.asset_id,l.area_id,l.borrower,l.note,l.due_on::text,l.checked_out_at,
       l.returned_at,l.return_note,a.tag AS asset_tag,a.name AS asset_name,d.name AS area_name
       FROM loans l JOIN assets a ON a.id=l.asset_id JOIN areas d ON d.id=l.area_id
-      ORDER BY l.checked_out_at DESC, l.id DESC`);
+      WHERE ($1::int IS NULL OR l.area_id=$1) AND ($2::text IS NULL OR $2=CASE
+        WHEN l.returned_at IS NOT NULL THEN 'returned_loan' WHEN l.due_on<$3::date THEN 'overdue' ELSE 'active' END)
+        AND ${searchSql(4,'l.borrower','a.name','a.tag')}`,
+      'l.checked_out_at DESC,l.id DESC', [area ?? null,status ?? null,localDate(),normalizeSearch(q)], page);
   }
 
   @Post()

@@ -1,7 +1,8 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Post } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentUser, Roles, User } from './auth';
 import { Database } from './database';
+import { areaQuery, getPage, listQuery, normalizeSearch, OPTION_LIMIT, queryId, searchQuery, searchSql } from './listing';
 import { code, id, parse, text } from './validation';
 
 const supplySchema = z.strictObject({ sku: code(50), name: text(140), unit: text(30) });
@@ -16,8 +17,21 @@ export class WarehouseController {
   constructor(private readonly db: Database) {}
 
   @Get('supplies')
-  supplies() {
-    return this.db.rows('SELECT id, sku, name, unit FROM supplies ORDER BY name, id');
+  supplies(@Query() query: unknown) {
+    const { page, q } = parse(listQuery, query);
+    return getPage(this.db, `SELECT id,sku,name,unit FROM supplies WHERE ${searchSql(1,'sku','name')}`,
+      'name,id', [normalizeSearch(q)], page);
+  }
+
+  @Get('supplies/options')
+  supplyOptions(@Query() query: unknown) {
+    const { warehouse, stocked, q } = parse(z.strictObject({
+      warehouse: queryId, stocked: z.literal('true').optional(), q: searchQuery,
+    }), query);
+    return this.db.rows(`SELECT p.id,p.sku || ' · ' || p.name AS label,p.unit,s.minimum,s.quantity
+      FROM supplies p LEFT JOIN stock s ON s.supply_id=p.id AND s.warehouse_id=$1
+      WHERE (NOT $2::boolean OR s.supply_id IS NOT NULL) AND ${searchSql(3,'p.name','p.sku')}
+      ORDER BY p.name,p.id LIMIT ${OPTION_LIMIT}`, [warehouse ?? null,!!stocked,normalizeSearch(q)]);
   }
 
   @Post('supplies')
@@ -28,12 +42,15 @@ export class WarehouseController {
   }
 
   @Get('stock')
-  stock() {
-    return this.db.rows(`SELECT s.warehouse_id,s.supply_id,s.quantity,s.minimum,p.sku,p.name,p.unit,
+  stock(@Query() query: unknown) {
+    const { area, warehouse, page, q } = parse(areaQuery.extend({ warehouse: queryId }), query);
+    return getPage(this.db, `SELECT s.warehouse_id,s.supply_id,s.quantity,s.minimum,p.sku,p.name,p.unit,
       w.name AS warehouse_name,a.id AS area_id,a.name AS area_name
       FROM stock s JOIN supplies p ON p.id=s.supply_id
       JOIN warehouses w ON w.id=s.warehouse_id JOIN areas a ON a.id=w.area_id
-      ORDER BY a.name,w.name,p.name`);
+      WHERE ($1::int IS NULL OR w.area_id=$1) AND ($2::int IS NULL OR s.warehouse_id=$2)
+        AND ${searchSql(3,'p.name','p.sku')}`, 'a.name,w.name,p.name,w.id,p.id',
+      [area ?? null,warehouse ?? null,normalizeSearch(q)], page);
   }
 
   @Post('stock')
@@ -49,12 +66,15 @@ export class WarehouseController {
   }
 
   @Get('stock/movements')
-  movements() {
-    return this.db.rows(`SELECT m.id,m.warehouse_id,m.supply_id,m.delta,m.balance,m.reason,m.created_at,
+  movements(@Query() query: unknown) {
+    const { area, warehouse, page, q } = parse(areaQuery.extend({ warehouse: queryId }), query);
+    return getPage(this.db, `SELECT m.id,m.warehouse_id,m.supply_id,m.delta,m.balance,m.reason,m.created_at,
       w.area_id,w.name AS warehouse_name,p.name AS supply_name,p.sku,u.name AS actor_name
       FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id
       JOIN supplies p ON p.id=m.supply_id JOIN users u ON u.id=m.actor_id
-      ORDER BY m.created_at DESC,m.id DESC`);
+      WHERE ($1::int IS NULL OR w.area_id=$1) AND ($2::int IS NULL OR m.warehouse_id=$2)
+        AND ${searchSql(3,'p.name','p.sku','m.reason')}`, 'm.created_at DESC,m.id DESC',
+      [area ?? null,warehouse ?? null,normalizeSearch(q)], page);
   }
 
   @Post('stock/movements')

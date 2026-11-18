@@ -28,7 +28,8 @@ export interface Cost {
   id: number; area_id: number; area_name: string; asset_id: number; asset_tag: string; asset_name: string;
   ticket_id: number | null; kind: 'repair' | 'replacement' | 'other'; amount: string; description: string; incurred_on: string; actor_name: string;
 }
-export interface Supply { id: number; sku: string; name: string; unit: string }
+export interface Choice { id: number; label: string; description?: string }
+export interface SupplyChoice extends Choice { unit: string; minimum: number | null; quantity: number | null }
 export interface Stock {
   warehouse_id: number; supply_id: number; quantity: number; minimum: number;
   sku: string; name: string; unit: string; warehouse_name: string; area_name: string; area_id: number;
@@ -43,7 +44,9 @@ export interface Dashboard {
   low_stock: number; monthly_cost: string;
   recent_tickets: Pick<Ticket, 'id' | 'title' | 'area_name' | 'kind' | 'status' | 'priority' | 'created_at'>[];
 }
-export interface Report { columns: string[]; rows: (string | number | null)[][] }
+export interface PageInfo { page: number; pageSize: number; total: number }
+export interface Page<T> extends PageInfo { items: T[] }
+export interface Report extends PageInfo { columns: string[]; rows: (string | number | null)[][] }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -74,19 +77,50 @@ export function errorText(error: unknown) {
 }
 
 export type Load<T> = { data?: T; error?: string; loading: boolean };
-export function useData<T>(path: string, version = 0, keepPrevious = false): Load<T> {
-  const key = path + ':' + version;
-  const [result, setResult] = useState<{ key: string; path: string } & Load<T>>({ key: '', path: '', loading: true });
+export function useData<T>(path: string | null, version = 0): Load<T> {
+  const key = (path ?? '') + ':' + version;
+  const [result, setResult] = useState<{ key: string } & Load<T>>({ key: '', loading: true });
   useEffect(() => {
+    setResult({ key, loading: !!path });
+    if (!path) return;
     const controller = new AbortController();
-    api<T>(path, { signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setResult({ key, path, data, loading: false }); },
-      error => { if (!controller.signal.aborted) setResult({ key, path, error: errorText(error), loading: false }); },
-    );
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      api<T>(path, { signal: controller.signal }).then(
+        data => { if (!controller.signal.aborted) setResult({ key, data, loading: false }); },
+        error => { if (!controller.signal.aborted) setResult({ key, error: errorText(error), loading: false }); },
+      );
+    });
     return () => controller.abort();
   }, [path, key]);
-  return result.key === key || (keepPrevious && result.path === path && result.data) ? result : { loading: true };
+  return result.key === key ? result : { loading: !!path };
 }
-export function areaRows<T extends { area_id: number }>(rows: T[], area: string) {
-  return area ? rows.filter(row => String(row.area_id) === area) : rows;
+
+export function useSearchQuery(query: string) {
+  const value = query.trim();
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), 250);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return value === settled ? value : null;
+}
+
+type Params = Record<string, string | number | undefined | null>;
+export function queryPath(path: string, params: Params) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== '' && value != null) search.set(key, String(value));
+  }
+  return search.size ? path + '?' + search.toString() : path;
+}
+
+export function usePage<T extends PageInfo>(path: string, params: Params, version = 0) {
+  const q = useSearchQuery(String(params.q ?? ''));
+  const key = queryPath(path, { ...params, q: String(params.q ?? '').trim() });
+  const [selection, setSelection] = useState({ key, page: 1 });
+  if (selection.key !== key) setSelection({ key, page: 1 });
+  const page = selection.key === key ? selection.page : 1;
+  const load = useData<T>(q === null ? null : queryPath(path, { ...params, q, page }), version);
+  return { load, setPage: (next: number) => setSelection({ key, page: next }) };
 }

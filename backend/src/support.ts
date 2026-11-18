@@ -1,10 +1,11 @@
 import {
-  BadRequestException, Body, ConflictException, Controller, Get, Param, ParseIntPipe, Patch, Post,
+  BadRequestException, Body, ConflictException, Controller, Get, Param, ParseIntPipe, Patch, Post, Query,
 } from '@nestjs/common';
 import { z } from 'zod';
 import { CurrentUser, Roles, User } from './auth';
 import { Database } from './database';
 import { addAssetHistory, lockAsset } from './inventory';
+import { areaQuery, getPage, normalizeSearch, OPTION_LIMIT, pageNumber, queryId, searchQuery, searchSql } from './listing';
 import { date, found, id, parse, text } from './validation';
 
 const ticketSchema = z.strictObject({
@@ -27,18 +28,33 @@ export class TicketsController {
   constructor(private readonly db: Database) {}
 
   @Get()
-  list() {
-    return this.db.rows(`SELECT t.*,d.name AS area_name,a.tag AS asset_tag,u.name AS creator_name
+  list(@Query() query: unknown) {
+    const { area, kind, status, page, q } = parse(areaQuery.extend({
+      kind: z.enum(['support','repair']).optional(), status: z.enum(['open','in_progress','resolved']).optional(),
+    }), query);
+    return getPage(this.db, `SELECT t.*,d.name AS area_name,a.tag AS asset_tag,u.name AS creator_name
       FROM tickets t JOIN areas d ON d.id=t.area_id JOIN users u ON u.id=t.created_by
-      LEFT JOIN assets a ON a.id=t.asset_id ORDER BY t.created_at DESC,t.id DESC`);
+      LEFT JOIN assets a ON a.id=t.asset_id
+      WHERE ($1::int IS NULL OR t.area_id=$1) AND ($2::text IS NULL OR t.kind=$2)
+        AND ($3::text IS NULL OR t.status=$3) AND ${searchSql(4,'t.title','a.tag','t.id','d.name')}`,
+      't.created_at DESC,t.id DESC', [area ?? null,kind ?? null,status ?? null,normalizeSearch(q)], page);
+  }
+
+  @Get('options')
+  options(@Query() query: unknown) {
+    const { asset, q } = parse(z.strictObject({ asset: queryId, q: searchQuery }), query);
+    return this.db.rows(`SELECT t.id, '#' || t.id || ' · ' || t.title AS label
+      FROM tickets t WHERE t.asset_id=$1 AND ${searchSql(2,'t.id','t.title')}
+      ORDER BY t.created_at DESC,t.id DESC LIMIT ${OPTION_LIMIT}`, [asset ?? null,normalizeSearch(q)]);
   }
 
   @Get(':id/history')
-  async history(@Param('id', ParseIntPipe) ticketId: number) {
+  async history(@Param('id', ParseIntPipe) ticketId: number, @Query('page') requested: unknown) {
+    const page = parse(pageNumber, requested);
     found((await this.db.rows('SELECT id FROM tickets WHERE id=$1', [ticketId]))[0], 'El ticket');
-    return this.db.rows(`SELECT h.id,h.status,h.detail,h.created_at,u.name AS actor_name
+    return getPage(this.db, `SELECT h.id,h.status,h.detail,h.created_at,u.name AS actor_name
       FROM ticket_history h JOIN users u ON u.id=h.actor_id
-      WHERE h.ticket_id=$1 ORDER BY h.created_at DESC,h.id DESC`, [ticketId]);
+      WHERE h.ticket_id=$1`, 'h.created_at DESC,h.id DESC', [ticketId], page);
   }
 
   @Post()
@@ -101,11 +117,17 @@ export class CostsController {
   constructor(private readonly db: Database) {}
 
   @Get()
-  list() {
-    return this.db.rows(`SELECT c.id,c.area_id,c.asset_id,c.ticket_id,c.kind,c.amount,c.description,c.incurred_on::text,
+  list(@Query() query: unknown) {
+    const { area, kind, page, q } = parse(areaQuery.extend({
+      kind: z.enum(['repair','replacement','other']).optional(),
+    }), query);
+    return getPage(this.db, `SELECT c.id,c.area_id,c.asset_id,c.ticket_id,c.kind,c.amount,c.description,c.incurred_on::text,
       a.tag AS asset_tag,a.name AS asset_name,d.name AS area_name,u.name AS actor_name
       FROM costs c JOIN assets a ON a.id=c.asset_id JOIN areas d ON d.id=c.area_id
-      JOIN users u ON u.id=c.actor_id ORDER BY c.incurred_on DESC,c.id DESC`);
+      JOIN users u ON u.id=c.actor_id
+      WHERE ($1::int IS NULL OR c.area_id=$1) AND ($2::text IS NULL OR c.kind=$2)
+        AND ${searchSql(3,'c.description','c.ticket_id','a.name','a.tag')}`,
+      'c.incurred_on DESC,c.id DESC', [area ?? null,kind ?? null,normalizeSearch(q)], page, 'amount');
   }
 
   @Post()
