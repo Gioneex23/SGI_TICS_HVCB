@@ -2,7 +2,7 @@
 
 ## Solicitudes a TIC
 
-Al crear un ticket, elige **Soporte** para una falla técnica o **Suministros** para solicitar un cambio o recarga de un consumible. Ambos perfiles pueden crear solicitudes de los dos tipos. Las reparaciones existentes aparecen dentro de **Soporte** y conservan su relación con el equipo y su flujo de mantenimiento. Una solicitud de Suministros sigue la misma atención que un ticket y la salida de existencias se registra desde Bodegas.
+En **Mis solicitudes**, elige **Soporte** para una falla técnica o **Suministros** para solicitar un cambio o recarga de un consumible. Administración usa **Crear ticket** desde la cola del tipo que quiere registrar. Las reparaciones existentes aparecen dentro de **Soporte** y conservan su relación con el equipo y su flujo de mantenimiento. Una solicitud de Suministros sigue la misma atención que un ticket y la salida de existencias se registra desde Bodegas.
 
 El formulario admite una imagen opcional en JPG, PNG o WebP de hasta 2 MB. Se guarda con la solicitud en PostgreSQL. Solo Administración y el autor con acceso al ticket pueden abrirla desde **Detalles**. El historial y la conversación se cargan completos al abrir sus pestañas.
 

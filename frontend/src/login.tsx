@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, ChevronRight, DoorOpen } from 'lucide-react';
+import { ChevronRight, DoorOpen } from 'lucide-react';
 import { useState } from 'react';
 import { Brand, Field, Message } from './ui';
 
@@ -11,10 +11,10 @@ export function Login({ sessionError }: { sessionError: string }) {
 
   return <main className="login-layout">
     <section className="login-brand">
-      <Brand />
+      <Brand full />
       <div className="login-brand-body">
-        <div className="login-emblem"><ChartNoAxesCombined size={38} strokeWidth={1.45} /></div>
-        <h1>Inventario y<br />soporte TIC</h1>
+        <p className="login-hospital">Hospital Verdi Cevallos</p>
+        <h1>Inventario y <br />soporte TIC</h1>
         <p>Equipos, préstamos y solicitudes del hospital en un mismo lugar.</p>
       </div>
     </section>

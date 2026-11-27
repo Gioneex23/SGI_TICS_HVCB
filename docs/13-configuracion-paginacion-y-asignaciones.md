@@ -12,7 +12,7 @@ El arranque registra si ya se cargó el catálogo base para conservar las edicio
 
 Cada lista paginada empieza con **10** registros. El selector inferior permite elegir **20**, **30**, **40** o **50** y regresar a **10**. La UI consulta solo la página actual. Cambiar el tamaño o un filtro vuelve a la primera página.
 
-En **Tickets y reparaciones**, los filtros **Estado** y **Prioridad** son combinables. Con cualquiera de esos filtros, se muestran primero los tickets de mayor antigüedad. Si dos llegan con la misma fecha y hora, se ordenan por número de ticket.
+En **Tickets de soporte** y **Tickets de suministros**, los filtros **Estado** y **Prioridad** son combinables. Con cualquiera de esos filtros, se muestran primero los tickets de mayor antigüedad. Si dos llegan con la misma fecha y hora, se ordenan por número de ticket.
 
 Al guardar una clasificación con responsable, el autor de la solicitud recibe **Ticket clasificado y asignado** con el nombre de la persona asignada. Los cambios reales de clasificación o asignación generan el aviso correspondiente. Guardar los mismos valores conserva un solo aviso.
 

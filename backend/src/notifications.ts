@@ -45,9 +45,11 @@ export class NotificationsController {
   }
 
   @Get('unread')
-  async unread(@CurrentUser() user: User) {
-    const [result] = await this.db.rows(`SELECT count(*)::int AS count ${visibleFeed} AND r.notification_id IS NULL`,
-      [user.id,user.role === 'consultation',user.area_id]);
+  async unread(@CurrentUser() user: User, @Query('after') requested: unknown) {
+    const after = parse(z.union([notificationId,z.literal('0')]).optional(),requested);
+    const [result] = await this.db.rows(`SELECT count(*)::int AS count,max(n.id)::text AS latest_id,
+      count(*) FILTER (WHERE n.id>$4::bigint)::int AS new_count ${visibleFeed} AND r.notification_id IS NULL`,
+      [user.id,user.role === 'consultation',user.area_id,after ?? null]);
     return result;
   }
 

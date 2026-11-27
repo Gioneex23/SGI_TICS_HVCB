@@ -5,7 +5,9 @@ export interface Workspace {
   user: User;
   area: string;
   selectedArea: Choice | null;
+  setSelectedArea: (area: Choice | null) => void;
   version: number;
+  headerActions: HTMLDivElement | null;
   notifications: { revision: number; refresh: () => void };
   saved: (message: string) => void;
 }

@@ -18,6 +18,10 @@ export interface Asset {
   id: number; tag: string; name: string; category: string; serial: string | null; status: AssetStatus;
   area_id: number; area_name: string; warehouse_id: number | null; warehouse_name: string | null;
   fixed_asset_id: number | null; fixed_code: string | null; created_at: string;
+  has_computer_profile: boolean;
+  has_printer_profile: boolean;
+  has_network_profile: boolean;
+  has_surveillance_profile: boolean;
 }
 export interface EventRow {
   id: string; kind?: string; status?: TicketStatus; detail: string; actor_name: string; created_at: string; area_name?: string;
@@ -61,7 +65,7 @@ export interface Stock {
 }
 export interface Movement {
   id: string; warehouse_id: number; supply_id: number; delta: number; balance: number; reason: string;
-  created_at: string; area_id: number; warehouse_name: string; supply_name: string; sku: string; actor_name: string;
+  created_at: string; area_id: number; area_name: string; warehouse_name: string; supply_name: string; sku: string; actor_name: string;
 }
 export interface Dashboard {
   total_assets: number; available: number; loaned: number; maintenance: number; retired: number;
@@ -77,18 +81,21 @@ export interface Report extends PageInfo { columns: string[]; rows: (string | nu
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
-export async function api<T>(path: string, options: { method?: 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(path: string, options: {
+  method?: 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; keepalive?: boolean;
+} = {}): Promise<T> {
   const multipart = options.body instanceof FormData ? options.body : null;
   const response = await fetch('/api' + path, {
     method: options.method ?? 'GET',
     headers: multipart ? { 'X-Ticket-Upload': '1' } : options.method ? { 'Content-Type': 'application/json' } : undefined,
     body: multipart ?? (options.method ? JSON.stringify(options.body ?? {}) : undefined),
     signal: options.signal,
+    keepalive: options.keepalive,
   });
   if (response.status === 204) return undefined as T;
   const content = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me') {
+    if (response.status === 401 && !['/auth/login','/auth/me','/auth/browser-session'].includes(path)) {
       window.dispatchEvent(new Event('session-expired'));
     }
     const message = Array.isArray(content?.message) ? content.message.join(' · ') : content?.message;

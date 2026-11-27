@@ -22,9 +22,12 @@ export interface User {
 
 const SESSION_COOKIE = 'hvc_session';
 const SESSION_MS = 8 * 60 * 60 * 1000;
+const BROWSER_ENTRY_MS = 90_000;
+const RELOAD_WINDOW_MS = 60_000;
 const SESSION_KEY = randomBytes(32);
 const DUMMY_HASH = '0'.repeat(32) + ':' + '0'.repeat(128);
 const tokenHash = (token: string) => createHmac('sha256',SESSION_KEY).update(token).digest('hex');
+const pageLogoutGuard = (hash: string) => createHmac('sha256',SESSION_KEY).update('page-logout:' + hash).digest('hex');
 
 function cookieToken(cookie?: string) {
   return cookie?.match(/(?:^|;\s*)hvc_session=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -38,7 +41,9 @@ export function sessionHash(cookie?: string) {
 export async function sessionUser(db: Database, hash?: string) {
   if (!hash) return undefined;
   const [user] = await db.rows<User>(`SELECT u.id,u.email,u.name,u.role,u.area_id
-    FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`, [hash]);
+    FROM sessions s JOIN users u ON u.id=s.user_id
+    WHERE s.token_hash=$1 AND s.expires_at>now()
+      AND s.browser_entry_expires_at IS NULL AND s.browser_departed_at IS NULL`, [hash]);
   return user;
 }
 
@@ -113,7 +118,7 @@ export class AuthController {
     if (!sameOrigin) throw new ForbiddenException('Abre el formulario desde este sitio.');
 
     try {
-      await this.authenticate(body,request,response);
+      await this.authenticate(body,request,response,true);
       return { url: '/' };
     } catch (error) {
       if (error instanceof HttpException) {
@@ -125,7 +130,7 @@ export class AuthController {
     }
   }
 
-  private async authenticate(body: unknown, request: Request, response: Response) {
+  private async authenticate(body: unknown, request: Request, response: Response, browser = false) {
     const now = Date.now();
     if (now >= this.resetAt) {
       this.attempts.clear();
@@ -144,13 +149,50 @@ export class AuthController {
     const token = randomBytes(32).toString('hex');
     const previous = sessionHash(request.headers.cookie);
     await this.db.transaction(async client => {
-      await client.query('DELETE FROM sessions WHERE expires_at <= now() OR token_hash = $1',
-        [previous ?? null]);
-      await client.query('INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ($1,$2,$3)',
-        [tokenHash(token), account.id, new Date(now + SESSION_MS)]);
+      await client.query(`DELETE FROM sessions WHERE expires_at <= now() OR browser_entry_expires_at <= now()
+        OR browser_departed_at <= $2 OR token_hash = $1`, [previous ?? null,new Date(now - RELOAD_WINDOW_MS)]);
+      await client.query(`INSERT INTO sessions(token_hash,user_id,expires_at,browser_entry_expires_at)
+        VALUES ($1,$2,$3,$4)`, [tokenHash(token),account.id,new Date(now + SESSION_MS),
+        browser ? new Date(Date.now() + BROWSER_ENTRY_MS) : null]);
     });
     response.cookie(SESSION_COOKIE, token, cookieOptions);
     return { id: account.id, email: account.email, name: account.name, role: account.role, area_id: account.area_id };
+  }
+
+  @Public()
+  @Post('browser-session')
+  @HttpCode(200)
+  async openBrowserSession(@Req() request: Request, @Res({ passthrough: true }) response: Response, @Body('reload_guard') reloadGuard: unknown) {
+    const hash = sessionHash(request.headers.cookie);
+    if (!hash) throw new UnauthorizedException('Inicia sesión.');
+    const nextToken = reloadGuard === pageLogoutGuard(hash) ? randomBytes(32).toString('hex') : null;
+    const nextHash = nextToken ? tokenHash(nextToken) : null;
+    const user = await this.db.transaction(async client => {
+      const { rows: [account] } = await client.query<User>(`UPDATE sessions s
+        SET browser_entry_expires_at=NULL,browser_departed_at=NULL,token_hash=coalesce($2::text,s.token_hash)
+        FROM users u WHERE s.user_id=u.id AND s.token_hash=$1 AND s.expires_at>now()
+          AND CASE WHEN $2::text IS NULL THEN s.browser_entry_expires_at>now()
+            ELSE s.browser_entry_expires_at IS NULL AND (s.browser_departed_at IS NULL OR s.browser_departed_at>$3) END
+        RETURNING u.id,u.email,u.name,u.role,u.area_id`,[hash,nextHash,new Date(Date.now() - RELOAD_WINDOW_MS)]);
+      if (!account) await client.query('DELETE FROM sessions WHERE token_hash=$1',[hash]);
+      return account;
+    });
+    if (user) {
+      if (nextToken) response.cookie(SESSION_COOKIE,nextToken,cookieOptions);
+      return { ...user, logout_guard: pageLogoutGuard(nextHash ?? hash) };
+    }
+    response.clearCookie(SESSION_COOKIE,cookieOptions);
+    throw new UnauthorizedException('Inicia sesión.');
+  }
+
+  @Public()
+  @Post('browser-session/depart')
+  @HttpCode(204)
+  async departBrowserSession(@Req() request: Request, @Body('guard') guard: unknown) {
+    const hash = sessionHash(request.headers.cookie);
+    if (!hash || guard !== pageLogoutGuard(hash)) return;
+    await this.db.rows(`UPDATE sessions SET browser_departed_at=now()
+      WHERE token_hash=$1 AND browser_entry_expires_at IS NULL AND browser_departed_at IS NULL`,[hash]);
   }
 
   @Get('me')
@@ -162,10 +204,11 @@ export class AuthController {
   @Public()
   @Post('logout')
   @HttpCode(204)
-  async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+  async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response, @Body('guard') guard: unknown) {
     const hash = sessionHash(request.headers.cookie);
+    if (guard !== undefined && (!hash || guard !== pageLogoutGuard(hash))) return;
     if (hash) await this.db.rows('DELETE FROM sessions WHERE token_hash = $1', [hash]);
-    response.clearCookie(SESSION_COOKIE, cookieOptions);
+    if (guard === undefined) response.clearCookie(SESSION_COOKIE,cookieOptions);
   }
 }
 

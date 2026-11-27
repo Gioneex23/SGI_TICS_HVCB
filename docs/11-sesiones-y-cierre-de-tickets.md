@@ -2,7 +2,7 @@
 
 La bandeja de TIC retira el aviso **Nuevo ticket** al registrarse su primer cambio de estado. El historial del ticket conserva sus movimientos. Una reapertura vuelve a la cola de tickets y conserva el aviso original fuera de la bandeja. Los avisos de estado del solicitante y su conversación siguen disponibles según los permisos del ticket.
 
-**Administración** puede cerrar o reabrir desde **Tickets y reparaciones → Actualizar estado**. El solicitante con perfil de **Consulta** puede revisar el estado, el historial y la conversación. El historial de estados queda disponible para consultar qué cambios hizo TIC.
+**Administración** puede cerrar o reabrir desde **Actualizar estado** en cualquiera de las colas de tickets. El solicitante con perfil de **Consulta** puede revisar el estado, el historial y la conversación. El historial de estados queda disponible para consultar qué cambios hizo TIC.
 
 ## Inicio de sesión
 
@@ -12,7 +12,7 @@ El formulario identifica el correo como `username` y la clave como `current-pass
 
 Al abrir el formulario, los campos quedan vacíos. La primera interacción por ratón, tacto o teclado habilita su edición. Al seleccionar **Correo institucional**, el gestor del navegador puede sugerir las credenciales guardadas para la dirección desde la que abres la aplicación.
 
-**Ingresar al sistema** envía un formulario HTML a `POST /api/auth/sign-in` y el servidor redirige con HTTP 303. En un acceso válido, la redirección abre la aplicación con la nueva cookie. El gestor del navegador puede reconocer ese envío y mostrar su opción de guardar las credenciales. En un acceso rechazado, el formulario vuelve a aparecer con el mensaje correspondiente.
+**Ingresar al sistema** envía un formulario HTML a `POST /api/auth/sign-in` y el servidor redirige con HTTP 303. La nueva página consume una autorización de un solo uso con `POST /api/auth/browser-session`. Cambiar de módulo o recargar la misma pestaña conserva la sesión mientras siga vigente. Volver a abrir una pestaña o el navegador requiere iniciar sesión. El formulario nativo permite al gestor del navegador sugerir credenciales y ofrecer guardarlas.
 
 ## Paginación
 

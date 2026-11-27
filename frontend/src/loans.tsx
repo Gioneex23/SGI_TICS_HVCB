@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { api, Choice, Loan, Page, queryPath, usePage } from './api';
 import { useWorkspace } from './context';
 import { dateOnly, dateTime, labels, today } from './format';
-import { assetOptions, RemotePicker } from './picker';
-import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, optional, PagedTable, SearchBox } from './ui';
+import { assetOptions, RemotePicker, WorkspaceAreaFilter } from './picker';
+import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, optional, PageActions, PagedTable, SearchBox } from './ui';
 
 function loanState(loan: Loan) {
   if (loan.returned_at) return 'returned_loan';
@@ -47,15 +47,16 @@ export function LoansPage() {
   const [modal, setModal] = useState<'new' | { loan: Loan; details: boolean }>();
   const close = () => setModal(undefined);
   return <>
+    {canWrite && <PageActions><NewButton onClick={() => setModal('new')}>Nuevo préstamo</NewButton></PageActions>}
     <section className="card"><div className="toolbar">
       <SearchBox value={search} onChange={setSearch} placeholder="Buscar equipo, área o responsable" />
+      <WorkspaceAreaFilter />
       <Filter label="Estado del préstamo" value={filter} onChange={setFilter}>
         <option value="">Todos los estados</option>{['active','due_today','overdue','returned_loan'].map(key =>
           <option key={key} value={key}>{labels[key]}</option>)}
       </Filter>
-      {canWrite && <NewButton onClick={() => setModal('new')}>Nuevo préstamo</NewButton>}
+      <DateFilters label="Fecha de salida" value={dates} onChange={setDates} />
     </div>
-    <div className="filter-row"><DateFilters label="Fecha de salida" value={dates} onChange={setDates} /></div>
     <Await load={load}>{data => <PagedTable data={data} {...pagination}
       rowKey={row => row.id} columns={[
         { header: 'Equipo', cell: row => <Cell primary={row.asset_name} secondary={row.asset_tag} /> },

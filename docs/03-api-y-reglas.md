@@ -20,7 +20,7 @@ La API usa el prefijo `/api`. Las escrituras reciben JSON y la ruta de acceso we
 
 | Recurso | Rutas principales |
 | --- | --- |
-| Sesión | `POST /auth/login` para JSON, `POST /auth/sign-in` para el formulario web, `GET /auth/me`, `POST /auth/logout`. |
+| Sesión | `POST /auth/login` para JSON, `POST /auth/sign-in` para el formulario web, `POST /auth/browser-session` para abrir la sesión web o continuar tras una recarga validada, `POST /auth/browser-session/depart` para suspender al salir, `GET /auth/me`, `POST /auth/logout`. |
 | Catálogos | `GET /areas`, `GET /warehouses`, `GET/POST /fixed-assets`, `POST /fixed-assets/import`. Administración puede crear áreas, bodegas y usuarios con `POST /areas`, `POST /warehouses` y `POST /users`, y editarlos con `PATCH /areas/:id`, `PATCH /warehouses/:id` y `PATCH /users/:id`. |
 | Equipos y préstamos | `GET/POST /assets`, `PATCH /assets/:id`, `GET /assets/:id/history`, `POST /assets/:id/retire`, `GET/POST /loans`, `GET /loans/people`, `POST /loans/:id/return`. |
 | Soporte y costos | `GET/POST /tickets`, `GET /tickets/:id/history`, `PATCH /tickets/:id/status`, `GET/POST /costs`. |

@@ -1,16 +1,22 @@
-import { ChevronDown, Cross, Inbox, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, Inbox, Plus, Search, X } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { errorText, Load } from './api';
 import type { EventRow, Page, PageInfo } from './api';
 import { dateTime, labels } from './format';
+import { useWorkspace } from './context';
 
-export function Brand() {
-  return <div className="brand"><div className="brand-mark"><Cross size={23} strokeWidth={2.2} /></div>
-    <div><strong>Hospital Verdi Cevallos</strong><small>Gestión de inventario TIC</small></div></div>;
+export function Brand({ full = false }: { full?: boolean }) {
+  return full ? <img className="brand-logo" src="/msp-logo.webp" alt="Ministerio de Salud Pública" width={800} height={230} />
+    : <img className="brand-emblem" src="/msp-emblem.png" alt="Ministerio de Salud Pública" width={128} height={128} />;
 }
 
 export function NewButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return <button className="button primary" onClick={onClick}><Plus size={17} />{children}</button>;
+}
+export function PageActions({ children }: { children: ReactNode }) {
+  const { headerActions } = useWorkspace();
+  return headerActions ? createPortal(children,headerActions) : null;
 }
 export function Badge({ value }: { value: string }) {
   return <span className={`badge badge-${value}`}><i aria-hidden="true" />{labels[value] ?? value}</span>;
@@ -31,8 +37,7 @@ export interface DateRange { from: string; to: string }
 export function DateFilters({ label, value, onChange }: {
   label: string; value: DateRange; onChange: (range: DateRange) => void;
 }) {
-  return <fieldset className="date-filters">
-    <legend>{label}</legend>
+  return <fieldset className="date-filters" aria-label={label}>
     <Field label="Desde"><input type="date" aria-label={label + ' desde'} value={value.from} max={value.to || undefined}
       onChange={event => onChange({ ...value, from: event.target.value })} /></Field>
     <Field label="Hasta"><input type="date" aria-label={label + ' hasta'} value={value.to} min={value.from || undefined}
@@ -90,13 +95,18 @@ export function PagedTable<T>({ data, onPage, onPageSize, ...table }: Omit<Table
 export function Cell({ primary, secondary }: { primary: ReactNode; secondary?: ReactNode }) {
   return <div className="cell"><strong>{primary}</strong>{secondary && <small>{secondary}</small>}</div>;
 }
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function Modal({ title, close, children, headerContent }: {
+  title: string; close: () => void; children: ReactNode; headerContent?: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => { ref.current?.showModal(); }, []);
   return <dialog ref={ref} aria-labelledby={heading} onCancel={event => { event.preventDefault(); close(); }}>
-    <div className="dialog-heading"><h2 id={heading}>{title}</h2>
-      <button type="button" className="icon-button" onClick={close} aria-label="Cerrar"><X size={19} /></button></div>
+    <div className="dialog-header">
+      <div className="dialog-heading"><h2 id={heading}>{title}</h2>
+        <button type="button" className="icon-button" onClick={close} aria-label="Cerrar"><X size={19} /></button></div>
+      {headerContent}
+    </div>
     <div className="dialog-body">{children}</div>
   </dialog>;
 }

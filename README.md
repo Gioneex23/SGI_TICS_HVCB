@@ -4,12 +4,12 @@ Aplicación web en español para administrar equipos, préstamos, soporte técni
 
 | Módulo | Operación |
 | --- | --- |
-| Inventario | Alta, edición, traslados, bajas e historial de equipos, con vínculo patrimonial por código. |
+| Inventario | Consulta de equipos, fichas técnicas e historial. |
 | Préstamos | Área receptora, responsable que recibe, responsable TIC que entrega y seguimiento de devoluciones. |
-| Soporte | Tickets de Soporte y Suministros, con imagen opcional, conversación e historial. |
+| Soporte | Colas de Soporte y Suministros, con imagen opcional, conversación, historial y avisos de novedades. |
 | Panel | Indicadores de inventario, equipos en reparación, tickets, alertas de stock y gasto mensual. |
 | Costos | Registro de reparaciones, cambios y otros gastos en USD por equipo y ticket opcional. |
-| Bodegas | Ubicación de equipos y control de suministros con mínimos, entradas, salidas e historial. |
+| Bodega | Alta de equipos por categoría, existencias de suministros e historial de movimientos. |
 | Activos Fijos | Catálogo manual o importado por CSV, con vínculo individual al equipo TIC. |
 | Reportes | Siete informes con filtro por área, vista previa y descarga CSV. |
 | Administración | Áreas, bodegas y usuarios identificados por cédula, con perfiles de Administración y Consulta. |
@@ -60,5 +60,14 @@ Para probar los compilados, ejecuta `npm run build`, luego `npm start` para Nest
 15. [Perfiles de acceso y cédula](docs/15-perfiles-y-cedula.md)
 16. [Solicitudes de suministros, imágenes y avisos de préstamos](docs/16-suministros-imagenes-y-prestamos.md)
 17. [Responsables de préstamos y reportes por área](docs/17-prestamos-y-reportes-por-area.md)
+18. [Colas de tickets, avisos y filtros de área](docs/18-colas-de-tickets-y-avisos.md)
+19. [Reapertura del navegador y ajustes de filtros](docs/19-reapertura-de-sesion-y-filtros.md)
+20. [Menú lateral, acciones de página y recarga de sesión](docs/20-menu-acciones-y-recarga.md)
+21. [Bodega y categorías de equipos](docs/21-bodega-y-categorias.md)
+22. [Registro por categoría y ficha de computadoras](docs/22-registro-de-equipos-y-computadoras.md)
+23. [Ficha de impresoras y navegación horizontal](docs/23-ficha-de-impresoras.md)
+24. [Pestañas del registro de equipos](docs/24-pestanas-del-registro-de-equipos.md)
+25. [Identidad MSP y navegación superior](docs/25-identidad-msp-y-navegacion.md)
+26. [Fichas de Red y Videovigilancia](docs/26-red-y-videovigilancia.md)
 
 El intercambio con Activos Fijos funciona mediante CSV. Para conectarlo directamente al sistema institucional se necesita su formato o documentación de API y una cuenta de integración autorizada. Administración opera en todas las áreas. El portal de Consulta usa el área asignada a cada cuenta.

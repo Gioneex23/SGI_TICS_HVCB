@@ -1,6 +1,7 @@
 import { ChevronDown, X } from 'lucide-react';
 import { KeyboardEvent, useEffect, useId, useState } from 'react';
 import { Choice, queryPath, useData, useSearchQuery } from './api';
+import { useWorkspace } from './context';
 
 interface PickerProps<T extends Choice> {
   label: string;
@@ -10,6 +11,12 @@ interface PickerProps<T extends Choice> {
   placeholder?: string;
   disabled?: boolean;
   compact?: boolean;
+}
+
+export function WorkspaceAreaFilter({ onChange }: { onChange?: () => void }) {
+  const { selectedArea, setSelectedArea } = useWorkspace();
+  return <RemotePicker compact label="Área de trabajo" placeholder="Todas las áreas" path="/areas/options"
+    value={selectedArea} onChange={area => { setSelectedArea(area); onChange?.(); }} />;
 }
 
 export function RemotePicker<T extends Choice>({

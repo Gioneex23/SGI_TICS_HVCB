@@ -80,7 +80,7 @@ export class TicketChatService {
   async activeSessions(ticketId: number, hashes: string[]) {
     const sessions = await this.db.rows<{ token_hash: string }>(`SELECT s.token_hash FROM sessions s
       JOIN users u ON u.id=s.user_id JOIN tickets t ON t.id=$1
-      WHERE s.token_hash=ANY($2::text[]) AND s.expires_at>now()
+      WHERE s.token_hash=ANY($2::text[]) AND s.expires_at>now() AND s.browser_entry_expires_at IS NULL
         AND (u.role='admin' OR (u.role='consultation' AND t.created_by=u.id AND t.area_id=u.area_id))`, [ticketId,hashes]);
     return new Set(sessions.map(session => session.token_hash));
   }

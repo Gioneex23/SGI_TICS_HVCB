@@ -135,8 +135,33 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.equal(validForm.headers.get('location'),'/');
   assert.match(validForm.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
   const formSession = validForm.headers.get('set-cookie').split(';')[0];
+  const openBrowser = { method:'POST',body:{} };
+  await request('/auth/browser-session',{ ...openBrowser,session:null,status:401 });
+  await request('/auth/me',{ session:formSession,status:401 });
+  const opened = await request('/auth/browser-session',{ ...openBrowser,session:formSession });
+  assert.equal(opened.data.id,me.id);
+  assert.match(opened.data.logout_guard,/^[a-f0-9]{64}$/);
   assert.equal((await request('/auth/me',{ session:formSession })).data.id,me.id);
-  await request('/auth/logout',{ method:'POST',body:{},session:formSession,status:204 });
+  const staleClose = await request('/auth/logout',{ method:'POST',body:{ guard:opened.data.logout_guard },status:204 });
+  assert.equal(staleClose.cookie,null);
+  await request('/auth/me');
+  const depart = { method:'POST',body:{ guard:opened.data.logout_guard },status:204 };
+  await request('/auth/browser-session/depart',{ ...depart,session:formSession });
+  await request('/auth/me',{ session:formSession,status:401 });
+  const reloaded = await request('/auth/browser-session',{
+    ...openBrowser,session:formSession,body:{ reload_guard:opened.data.logout_guard },
+  });
+  assert.equal(reloaded.data.id,me.id);
+  assert.notEqual(reloaded.data.logout_guard,opened.data.logout_guard);
+  const reloadedSession = reloaded.cookie.split(';')[0];
+  assert.notEqual(reloadedSession,formSession);
+  await request('/auth/me',{ session:formSession,status:401 });
+  await request('/auth/browser-session/depart',{ ...depart,session:reloadedSession });
+  await request('/auth/logout',{ method:'POST',body:{ guard:opened.data.logout_guard },session:reloadedSession,status:204 });
+  await request('/auth/me',{ session:reloadedSession });
+  const restoredSession = await request('/auth/browser-session',{ ...openBrowser,session:reloadedSession,status:401 });
+  assert.match(restoredSession.cookie,/^hvc_session=;/);
+  await request('/auth/me',{ session:reloadedSession,status:401 });
   const { data: { items: areas } } = await request('/areas');
   const { data: { items: warehouses } } = await request('/warehouses');
   const tic = areas.find(area => area.code === 'TIC').id;
@@ -277,6 +302,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   await request(staff + '/status',{method:'PATCH',body:{status:'resolved',detail:'Sin permisos'},session:owner.cookie,status:403});
   const estimate = '2030-01-03';
   const triage = { category:'network',priority:'high',assigned_to:tech.id };
+  const beforeAssignment = (await request('/notifications/unread',{session:owner.cookie})).data;
   await request(staff + '/triage',{method:'PATCH',body:{ ...triage,estimated_resolution_on:'2030-02-31' },status:400});
   await patch(staff + '/triage',{ ...triage,estimated_resolution_on:estimate });
   await patch(staff + '/triage',triage);
@@ -285,6 +311,11 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.deepEqual((await assignmentNotices(owner.cookie)).map(item=>item.assignee_name),[tech.name]);
   assert.deepEqual(await assignmentNotices(peer.cookie),[]);
   assert.deepEqual(await assignmentNotices(tech.cookie),[]);
+  const incomingAssignment = (await request('/notifications/unread?after=' + (beforeAssignment.latest_id ?? '0'),
+    { session:owner.cookie })).data;
+  assert.equal(incomingAssignment.new_count,1);
+  assert.equal(incomingAssignment.latest_id,(await assignmentNotices(owner.cookie))[0].id);
+  assert.equal((await request('/notifications/unread?after=' + incomingAssignment.latest_id,{session:owner.cookie})).data.new_count,0);
   const classified = (await request(staff)).data;
   assert.deepEqual([classified.reported_impact,classified.priority],['high','high']);
   assert.equal((await request(portal,{session:owner.cookie})).data.estimated_resolution_on,estimate);
@@ -498,6 +529,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.deepEqual([stored.supply_id,stored.area_id,stored.minimum,stored.quantity],[stocked.id,tic,4,9]);
   const openingMovement = (await request('/stock/movements?q=apertura')).data.items[0];
   assert.deepEqual([openingMovement.delta,openingMovement.balance,openingMovement.reason],[9,9,'Existencia inicial']);
+  assert.equal(openingMovement.area_name,areas.find(area => area.id === tic).name);
   const { data: secondWarehouse } = await post('/warehouses',{ area_id:tic,name:'Bodega adicional de suministro',kind:'supplies' });
   await post('/supplies',{ ...openingStock,name:'Sin bodega elegida' },400);
   await post('/supplies',{ ...openingStock,name:'Suministro vacío',warehouse_id:secondWarehouse.id,quantity:0 });
@@ -561,6 +593,100 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const csv = await exported.text();
   assert.equal(csv.trimEnd().split('\r\n').length, 25);
   assert.match(csv, /"'=FÓRMULA"/);
+
+  const groupedEquipment = [
+    ['PC','PORTÁTIL','computers'],
+    ['RED','Redes','network'],
+    ['VIDEO','Cámara de red','surveillance'],
+    ['PRINT','Impresora de red','printers'],
+    ['OTHER','Energía',null],
+    ['OUTSIDE','Computadora',null],
+  ];
+  for (const [suffix,category] of groupedEquipment) {
+    await post('/assets',{ ...equipmentBody,tag:'QA-BODEGA-'+suffix,category,fixed_asset_id:null,
+      warehouse_id:suffix === 'OUTSIDE' ? null : equipment });
+  }
+  const storedEquipment = '/assets?stored=true&q=qa-bodega&area=' + tic;
+  assert.equal((await request(storedEquipment)).data.total,5);
+  for (const [suffix,,group] of groupedEquipment.filter(([, , group]) => group)) {
+    const { data } = await request(storedEquipment + '&equipment_group=' + group);
+    assert.equal(data.total,1,group);
+    assert.equal(data.items[0].tag,'QA-BODEGA-'+suffix);
+  }
+  await request(storedEquipment + '&equipment_group=other',{ status:400 });
+
+  const computerProfile = {
+    brand:'Marca de prueba',model:'Modelo QA',type:'Escritorio',disk_size:'500 GB',ram:'8 GB',
+    serial:'SERIE-FICHA-001',fixed_asset_code:'MSP-QA-001',funded_by:'Fondos propios',purchase_order:'ORD-QA',
+    purchase_date:'2025-01-15',warranty_end:'2028-01-15',supplier:'Proveedor de prueba',
+    has_network_card:false,monitor_notes:'Observación del monitor',
+  };
+  const computerInput = { group:'computers',profile:computerProfile };
+  await post('/assets/warehouse',{ ...computerInput,profile:{...computerProfile,serial:undefined} },400);
+  await post('/assets/warehouse',{ ...computerInput,area_id:scale.id },400);
+  await request('/assets/warehouse',{ method:'POST',body:computerInput,session:readerSession,status:403 });
+  const { data: computer } = await post('/assets/warehouse',computerInput);
+  assert.deepEqual([computer.area_id,computer.warehouse_id,computer.category,computer.status],[tic,equipment,'Computadora','available']);
+  assert.match(computer.tag,/^TIC-[A-F0-9-]+$/);
+  assert.equal(computer.name,'Marca de prueba Modelo QA');
+  const profilePath = '/assets/' + computer.id + '/computer-profile';
+  assert.deepEqual((await request(profilePath)).data,computerProfile);
+  await request(profilePath,{ session:readerSession,status:403 });
+  const { data: storedComputer } = await request('/assets?stored=true&equipment_group=computers&q=SERIE-FICHA-001');
+  assert.equal(storedComputer.items[0].has_computer_profile,true);
+  assert.equal(storedComputer.items[0].computer_profile,undefined);
+  const networkProfile = {
+    type:'Switch',brand:'Marca de prueba',model:'Red QA',port_count:8,equipment_condition:'Bueno',
+    serial:'SERIE-RED-QA',fixed_asset_code:'MSP-RED-QA',department:'Área de prueba',notes:'Registro de prueba',
+  };
+  await post('/assets/warehouse',{ group:'network',profile:{...networkProfile,port_count:-1} },400);
+  const { data: network } = await post('/assets/warehouse',{ group:'network',profile:networkProfile });
+  assert.deepEqual([network.category,network.warehouse_id,network.serial],['Red',equipment,networkProfile.serial]);
+  const networkPath = '/assets/' + network.id + '/network-profile';
+  assert.deepEqual((await request(networkPath)).data,networkProfile);
+  await request(networkPath,{ session:readerSession,status:403 });
+  const { data: storedNetwork } = await request('/assets?stored=true&equipment_group=network&q=SERIE-RED-QA');
+  assert.deepEqual(storedNetwork.items.map(item=>[item.id,item.has_network_profile,item.network_profile]),[[network.id,true,undefined]]);
+
+  const surveillanceProfile = {
+    camera_count:12,operating_condition:'Operativo',output_type:'IP',
+    camera_brands:'Marca de prueba',camera_models:'Domo y bala',camera_locations:'Zona de prueba 1\nZona de prueba 2',
+  };
+  const surveillanceInput = { group:'surveillance',profile:surveillanceProfile };
+  await post('/assets/warehouse',{ ...surveillanceInput,profile:{...surveillanceProfile,camera_count:1.5} },400);
+  await post('/assets/warehouse',{ ...surveillanceInput,
+    profile:{...surveillanceProfile,has_recording:false,recording_brand:'Marca QA'} },400);
+  const { data: monitoringOnly } = await post('/assets/warehouse',{ ...surveillanceInput,
+    profile:{...surveillanceProfile,has_recording:false} });
+  assert.deepEqual((await request('/assets/'+monitoringOnly.id+'/surveillance-profile')).data,
+    {...surveillanceProfile,has_recording:false});
+  const withRecording = { ...surveillanceProfile,has_recording:true,recording_brand:'Grabador QA',recording_model:'Modelo QA' };
+  const { data: monitoring } = await post('/assets/warehouse',{ ...surveillanceInput,profile:withRecording });
+  assert.deepEqual([monitoring.category,monitoring.warehouse_id,monitoring.serial],['Videovigilancia',equipment,null]);
+  assert.deepEqual((await request('/assets/'+monitoring.id+'/surveillance-profile')).data,withRecording);
+  const { data: storedSurveillance } = await request('/assets?stored=true&equipment_group=surveillance&q=' + monitoring.tag);
+  assert.deepEqual(storedSurveillance.items.map(item=>[item.id,item.has_surveillance_profile,item.surveillance_profile]),
+    [[monitoring.id,true,undefined]]);
+  const { data: legacyAssets } = await request(storedEquipment);
+  const legacyNetwork = legacyAssets.items.find(item => item.tag === 'QA-BODEGA-RED');
+  assert.equal(legacyNetwork.has_network_profile,false);
+  await request('/assets/'+legacyNetwork.id+'/network-profile',{ status:404 });
+  const { disk_size: _disk, ram: _ram, has_network_card: _network, monitor_notes: _monitor, ...purchase } = computerProfile;
+  const printerProfile = {
+    ...purchase,type:'Multifunción',serial:'SERIE-IMP-001',ink_type:'Tóner',equipment_condition:'Bueno',
+  };
+  const printerInput = { group:'printers',profile:printerProfile };
+  await post('/assets/warehouse',{ ...printerInput,profile:{...printerProfile,ink_type:undefined} },400);
+  const { data: printer } = await post('/assets/warehouse',printerInput);
+  assert.deepEqual([printer.category,printer.status,printer.warehouse_id],['Impresora','available',equipment]);
+  const printerPath = '/assets/' + printer.id + '/printer-profile';
+  assert.deepEqual((await request(printerPath)).data,printerProfile);
+  await request(printerPath,{ session:readerSession,status:403 });
+  const { data: storedPrinter } = await request('/assets?stored=true&equipment_group=printers&q=SERIE-IMP-001');
+  assert.deepEqual(storedPrinter.items.map(item=>[item.id,item.has_printer_profile,item.printer_profile]),[[printer.id,true,undefined]]);
+  const detailedPrinter = { ...printerProfile,serial:'SERIE-IMP-002',department:'Admisión',notes:'Prueba de impresión' };
+  const { data: secondPrinter } = await post('/assets/warehouse',{ group:'printers',profile:detailedPrinter });
+  assert.deepEqual((await request('/assets/' + secondPrinter.id + '/printer-profile')).data,detailedPrinter);
 
   const updatedArea = { code:'PAGES-EDIT',name:'Área de paginación editada' };
   await request('/areas/'+scale.id,{ method:'PATCH',body:updatedArea,session:readerSession,status:403 });
@@ -629,7 +755,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.ok(!(await request('/loans/due-today')).data.items.some(loan => loan.id === due.id));
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9i0AAAAASUVORK5CYII=', 'base64');
-  const supplyRequest = { ...requestBody,title:'Cambio de tóner',kind:'supply' };
+  const supplyRequest = { title:'Cambio de tóner',kind:'supply',description:'Recarga del consumible',impact:'medium' };
   async function uploadTicket(path, data, session, files, expected, withHeader = true) {
     const form = new FormData();
     form.append('ticket',JSON.stringify(data));
@@ -646,6 +772,8 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   await uploadTicket('/portal/tickets',supplyRequest,ownerSession,[Buffer.alloc(2 * 1024 * 1024 + 1)],413);
   const supplyTicket = await uploadTicket('/portal/tickets',supplyRequest,ownerSession,[png],201);
   assert.deepEqual([supplyTicket.kind,supplyTicket.asset_id,supplyTicket.area_id],['supply',null,owner.area_id]);
+  assert.equal(supplyTicket.category,'general');
+  await request('/portal/tickets',{ method:'POST',body:{ ...supplyRequest,kind:'support' },session:ownerSession,status:400 });
   assert.ok((await request('/portal/tickets?kind=supply',{ session:ownerSession })).data.items.some(row => row.id === supplyTicket.id));
   assert.ok(!(await request('/portal/tickets?kind=support',{ session:ownerSession })).data.items.some(row => row.id === supplyTicket.id));
   assert.ok((await request('/tickets?kind=support&q=' + ticket.id)).data.items.some(row => row.id === ticket.id && row.kind === 'repair'));
@@ -663,6 +791,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   }
   const staffSupply = await uploadTicket('/tickets',{ area_id:tic,asset_id:null,kind:'supply',title:'Recarga de impresora',
     description:'Ticket de suministros de TIC',priority:'normal' },cookie,[png],201);
+  assert.equal(staffSupply.category,'general');
   assert.equal((await request('/tickets/' + staffSupply.id)).data.has_image,true);
   await request('/tickets/' + ticket.id + '/image',{status:404});
 
@@ -684,6 +813,16 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.equal(fullChat.items[0].body,'Mensaje 1');
   assert.equal(fullChat.items.at(-1).body,'Mensaje 15');
   assert.ok(!('page' in fullHistory) && !('page' in fullChat));
+
+  const priorUnread = (await request('/notifications/unread',{session:tech.cookie})).data;
+  await request('/notifications/' + priorUnread.latest_id + '/read',{ method:'PATCH',body:{},session:tech.cookie });
+  const replacementNotice = await post('/tickets',{ area_id:tic,asset_id:null,kind:'support',title:'Aviso nuevo de soporte',
+    description:'Detectar una novedad aunque el contador se mantenga.',priority:'normal' });
+  const updatedUnread = (await request('/notifications/unread?after=' + priorUnread.latest_id,{ session:tech.cookie })).data;
+  assert.equal(updatedUnread.count,priorUnread.count);
+  assert.equal(updatedUnread.new_count,1);
+  assert.equal((await request('/notifications',{session:tech.cookie})).data.items[0].ticket_id,replacementNotice.data.id);
+  await request('/notifications/unread?after=-1',{status:400});
 
   const currentDemoCount = (await request('/warehouses?pageSize=50')).data.total;
   await patch('/warehouses/'+supplies,{ area_id:tic,name:'Suministros TIC editados',kind:'supplies' });

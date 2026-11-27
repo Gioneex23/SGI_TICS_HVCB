@@ -101,9 +101,9 @@ export class WarehouseController {
   movements(@Query() query: unknown) {
     const { area, warehouse, page, pageSize, q, ...range } = parse(areaQuery.extend({ warehouse: queryId, ...dateFields }), query);
     return getPage(this.db, `SELECT m.id,m.warehouse_id,m.supply_id,m.delta,m.balance,m.reason,m.created_at,
-      w.area_id,w.name AS warehouse_name,p.name AS supply_name,p.sku,coalesce(u.name,'Usuario eliminado') AS actor_name
+      w.area_id,a.name AS area_name,w.name AS warehouse_name,p.name AS supply_name,p.sku,coalesce(u.name,'Usuario eliminado') AS actor_name
       FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id
-      JOIN supplies p ON p.id=m.supply_id LEFT JOIN users u ON u.id=m.actor_id
+      JOIN areas a ON a.id=w.area_id JOIN supplies p ON p.id=m.supply_id LEFT JOIN users u ON u.id=m.actor_id
       WHERE ($1::int IS NULL OR w.area_id=$1) AND ($2::int IS NULL OR m.warehouse_id=$2)
         AND ${searchSql(3,'p.name','p.sku','m.reason')} AND ${dateSql('m.created_at',4)}`, 'm.created_at DESC,m.id DESC',
       [area ?? null,warehouse ?? null,normalizeSearch(q),...dateRange(range)], { page, pageSize });

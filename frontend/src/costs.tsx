@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { api, Choice, Cost, Page, usePage } from './api';
 import { useWorkspace } from './context';
 import { dateOnly, labels, money, today } from './format';
-import { assetOptions, RemotePicker } from './picker';
-import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
+import { assetOptions, RemotePicker, WorkspaceAreaFilter } from './picker';
+import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, PageActions, PagedTable, SearchBox } from './ui';
 
 function CostEditor({ close }: { close: () => void }) {
   const { area, saved } = useWorkspace();
@@ -37,14 +37,15 @@ export function CostsPage() {
   const [creating, setCreating] = useState(false);
   const close = () => setCreating(false);
   return <>
+    {canWrite && <PageActions><NewButton onClick={() => setCreating(true)}>Registrar costo</NewButton></PageActions>}
     <section className="card"><div className="toolbar">
       <SearchBox value={search} onChange={setSearch} placeholder="Buscar concepto, equipo o ticket" />
+      <WorkspaceAreaFilter />
       <Filter label="Tipo de costo" value={kind} onChange={setKind}>
         <option value="">Todos los tipos</option>{['repair','replacement','other'].map(key => <option key={key} value={key}>{labels[key]}</option>)}
       </Filter>
-      {canWrite && <NewButton onClick={() => setCreating(true)}>Registrar costo</NewButton>}
+      <DateFilters label="Fecha del gasto" value={dates} onChange={setDates} />
     </div>
-    <div className="filter-row"><DateFilters label="Fecha del gasto" value={dates} onChange={setDates} /></div>
     <Await load={load}>{data => <>
       <div className="table-summary"><span>{data.total} costos</span>
         <strong>Total filtrado {money(data.amount)}</strong></div>

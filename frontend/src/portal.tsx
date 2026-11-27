@@ -4,7 +4,7 @@ import { useWorkspace } from './context';
 import { dateOnly, impactLabels, labels, ticketType } from './format';
 import { CategoryField, LimitedTicketDetail, TicketDetail, ticketStates } from './ticket-detail';
 import { RequestType, requestTypes, submitTicket, TicketImageField, TicketTypeField } from './ticket-create-fields';
-import { Await, Badge, DateFilters, Empty, Field, Filter, Form, input, Modal, NewButton, Pagination, SearchBox } from './ui';
+import { Await, Badge, DateFilters, Empty, Field, Filter, Form, input, Modal, NewButton, PageActions, Pagination, SearchBox } from './ui';
 
 function RequestEditor({ close }: { close: () => void }) {
   const { saved } = useWorkspace();
@@ -14,13 +14,13 @@ function RequestEditor({ close }: { close: () => void }) {
       done={() => { close(); saved('Solicitud registrada.'); }}
       submit={data => submitTicket('/portal/tickets', {
         title: input(data,'title'), description: input(data,'description'), kind,
-        category: input(data,'category'), impact: input(data,'impact'),
+        category: kind === 'support' ? input(data,'category') : undefined, impact: input(data,'impact'),
       }, data)}>
       <TicketTypeField value={kind} onChange={setKind} />
       <Field label="Asunto"><input name="title" maxLength={160} required /></Field>
       <Field label="Descripción"><textarea name="description" maxLength={2000} required
         placeholder={kind === 'supply' ? 'Indica el consumible, el equipo y si necesitas un cambio o una recarga.' : undefined} /></Field>
-      <CategoryField />
+      {kind === 'support' && <CategoryField />}
       <Field label="Impacto sobre el servicio"><select name="impact" defaultValue="" required aria-describedby="impact-help">
         <option value="" disabled>Selecciona el impacto</option>
         {Object.entries(impactLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -44,6 +44,7 @@ export function PortalPage() {
     <Empty label="Pide a TIC que asigne un área a tu cuenta para consultar o enviar solicitudes." />
   </section>;
   return <>
+    <PageActions><NewButton onClick={() => setActive('new')}>Nueva solicitud</NewButton></PageActions>
     <section className="card">
       <div className="toolbar">
         <SearchBox placeholder="Buscar por número o asunto propio" value={search} onChange={setSearch} />
@@ -54,9 +55,8 @@ export function PortalPage() {
           <option value="">Solicitudes activas</option>{ticketStates.filter(key => key !== 'closed')
             .map(key => <option key={key} value={key}>{labels[key]}</option>)}
         </Filter>
-        <NewButton onClick={() => setActive('new')}>Nueva solicitud</NewButton>
+        <DateFilters label="Fecha de creación" value={dates} onChange={setDates} />
       </div>
-      <div className="filter-row"><DateFilters label="Fecha de creación" value={dates} onChange={setDates} /></div>
       <Await load={load}>{data => <>
         {data.items.length ? <ul className="ticket-grid">{data.items.map(ticket => <li key={ticket.id} className="ticket-card">
           <div className="ticket-card-meta"><span>#{ticket.id} · {ticketType(ticket.kind)} · {labels[ticket.category]}</span><Badge value={ticket.status} /></div>

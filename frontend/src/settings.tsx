@@ -3,12 +3,12 @@ import { api, Area, Choice, ManagedUser, Page, Role, usePage, Warehouse } from '
 import { useWorkspace } from './context';
 import { dateTime, labels } from './format';
 import { RemotePicker } from './picker';
-import { Await, Badge, Cell, DateFilters, DateRange, Field, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
+import { Await, Badge, Cell, DateFilters, DateRange, Field, Form, input, Modal, NewButton, PageActions, PagedTable, SearchBox } from './ui';
 
 const settings = [
-  { key: 'areas', label: 'Áreas', create: 'Nueva área', title: 'Crear área', edit: 'Editar área' },
-  { key: 'warehouses', label: 'Bodegas', create: 'Nueva bodega', title: 'Crear bodega', edit: 'Editar bodega' },
-  { key: 'users', label: 'Usuarios', create: 'Nuevo usuario', title: 'Crear usuario', edit: 'Editar usuario' },
+  { key: 'areas', route: 'configuracion', label: 'Áreas', create: 'Nueva área', title: 'Crear área', edit: 'Editar área' },
+  { key: 'warehouses', route: 'configuracion-bodegas', label: 'Bodegas', create: 'Nueva bodega', title: 'Crear bodega', edit: 'Editar bodega' },
+  { key: 'users', route: 'configuracion-usuarios', label: 'Usuarios', create: 'Nuevo usuario', title: 'Crear usuario', edit: 'Editar usuario' },
 ] as const;
 type Category = typeof settings[number]['key'];
 type EditRecord = { key: 'areas'; record: Area } | { key: 'warehouses'; record: Warehouse } | { key: 'users'; record: ManagedUser };
@@ -94,24 +94,34 @@ function DeleteRecord({ edit, cancel, done }: { edit: EditRecord; cancel: () => 
 }
 
 export function SettingsPage() {
+  return <SettingsSection category={settings[0]} />;
+}
+
+export function WarehouseSettingsPage() {
+  return <SettingsSection category={settings[1]} />;
+}
+
+export function UserSettingsPage() {
+  return <SettingsSection category={settings[2]} />;
+}
+
+function SettingsSection({ category }: { category: typeof settings[number] }) {
   const { user } = useWorkspace();
-  const [category, setCategory] = useState<typeof settings[number]>(settings[0]);
   const [editor, setEditor] = useState<'new' | EditRecord>();
   const [search, setSearch] = useState('');
   const [dates, setDates] = useState({ from: '', to: '' });
   return <>
-    <div className="subnav" aria-label="Vistas de configuración">
-      {settings.map(item => <button key={item.key} className={category.key === item.key ? 'selected' : ''}
-        aria-pressed={category.key === item.key}
-        onClick={() => { setCategory(item); setSearch(''); setDates({ from: '', to: '' }); }}>{item.label}</button>)}
-    </div>
+    <PageActions><NewButton onClick={() => setEditor('new')}>{category.create}</NewButton></PageActions>
+    <nav className="subnav" aria-label="Vistas de configuración">
+      {settings.map(item => <a key={item.key} href={`#${item.route}`} className={category.key === item.key ? 'selected' : ''}
+        aria-current={category.key === item.key ? 'page' : undefined}>{item.label}</a>)}
+    </nav>
     <section className="card">
       <div className="toolbar">
         <SearchBox value={search} onChange={setSearch} placeholder={category.key === 'users' ?
           'Buscar por nombre, cédula, correo o área' : 'Buscar en ' + category.label.toLowerCase()} />
-        <NewButton onClick={() => setEditor('new')}>{category.create}</NewButton>
+        <DateFilters label="Fecha de registro" value={dates} onChange={setDates} />
       </div>
-      <div className="filter-row"><DateFilters label="Fecha de registro" value={dates} onChange={setDates} /></div>
       {category.key === 'areas' && <SettingsList<Area> key="areas" category="areas" search={search} dates={dates}
         onEdit={record => setEditor({ key: 'areas', record })}
         columns={[{ header: 'Código', cell: row => row.code }, { header: 'Área', cell: row => row.name }]} />}

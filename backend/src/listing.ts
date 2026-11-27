@@ -33,11 +33,14 @@ export function normalizeSearch(query?: string) {
   return query?.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '') || null;
 }
 
-// The column expressions and parameter positions come from the controller, never from the URL.
+// SQL expressions and parameter positions are defined by the controller.
+export function normalizedColumn(column: string) {
+  return `lower(translate(normalize(${column}::text,NFC), 'ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun'))`;
+}
+
 export function searchSql(position: number, ...columns: string[]) {
   const param = '$' + position;
-  const values = columns.map(column =>
-    `strpos(lower(translate(normalize(${column}::text,NFC), 'ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun')), ${param}) > 0`);
+  const values = columns.map(column => `strpos(${normalizedColumn(column)}, ${param}) > 0`);
   return `(${param}::text IS NULL OR ${values.join(' OR ')})`;
 }
 

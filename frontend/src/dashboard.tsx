@@ -5,14 +5,14 @@ import { dateTime, money } from './format';
 import { Await, Badge, Cell, Table } from './ui';
 
 export function DashboardPage() {
-  const { area, version } = useWorkspace();
-  const load = useData<Dashboard>('/dashboard' + (area ? '?area=' + area : ''), version);
+  const { version } = useWorkspace();
+  const load = useData<Dashboard>('/dashboard', version);
   return <Await load={load}>{data => {
     const metrics = [
       { label: 'Equipos registrados', value: data.total_assets, hint: `${data.available} disponibles`, icon: Monitor, tone: 'teal', href: '#inventario' },
       { label: 'En reparación', value: data.maintenance, hint: 'Equipos en mantenimiento', icon: Wrench, tone: 'amber', href: '#tickets' },
-      { label: 'Tickets pendientes', value: data.open_tickets + data.in_progress_tickets + data.waiting_tickets, hint: `${data.in_progress_tickets} en curso · ${data.waiting_tickets} en espera`, icon: TicketIcon, tone: 'blue', href: '#tickets' },
-      { label: 'Tickets resueltos', value: data.resolved_tickets, hint: 'Solicitudes atendidas', icon: CircleCheck, tone: 'green', href: '#tickets' },
+      { label: 'Tickets pendientes', value: data.open_tickets + data.in_progress_tickets + data.waiting_tickets, hint: `${data.in_progress_tickets} en curso · ${data.waiting_tickets} en espera`, icon: TicketIcon, tone: 'blue' },
+      { label: 'Tickets resueltos', value: data.resolved_tickets, hint: 'Solicitudes atendidas', icon: CircleCheck, tone: 'green' },
     ];
     const buckets = [
       { name: 'Disponibles', count: data.available, tone: 'teal' },
@@ -22,10 +22,13 @@ export function DashboardPage() {
     ];
     const total = data.total_assets || 1;
     return <>
-      <div className="metrics">{metrics.map(metric => <a href={metric.href} className="metric card" key={metric.label}>
-        <div className={`metric-icon ${metric.tone}`}><metric.icon size={20} /></div>
-        <span>{metric.label}</span><strong>{metric.value.toLocaleString('es-EC')}</strong><small>{metric.hint}</small>
-      </a>)}</div>
+      <div className="metrics">{metrics.map(metric => {
+        const Card = metric.href ? 'a' : 'div';
+        return <Card href={metric.href} className="metric card" key={metric.label}>
+          <div className={`metric-icon ${metric.tone}`}><metric.icon size={20} /></div>
+          <span>{metric.label}</span><strong>{metric.value.toLocaleString('es-EC')}</strong><small>{metric.hint}</small>
+        </Card>;
+      })}</div>
       <div className="dashboard-grid">
         <section className="card dashboard-card">
           <div className="section-title"><div><h2>Estado del inventario</h2><p>Distribución de los equipos registrados</p></div></div>
@@ -38,8 +41,8 @@ export function DashboardPage() {
           <div className="section-title"><div><h2>Seguimiento operativo</h2><p>Vencimientos, existencias y gasto operativo</p></div></div>
           <div className="watch-list">
             <a href="#prestamos"><Clock3 size={18} /><span>Préstamos vencidos</span><strong>{data.overdue_loans}</strong><ArrowRight size={15} /></a>
-            <a href="#tickets"><Clock3 size={18} /><span>Primera respuesta fuera de plazo</span><strong>{data.response_overdue}</strong><ArrowRight size={15} /></a>
-            <a href="#tickets"><Clock3 size={18} /><span>Resoluciones fuera de plazo</span><strong>{data.resolution_overdue}</strong><ArrowRight size={15} /></a>
+            <div><Clock3 size={18} /><span>Primera respuesta fuera de plazo</span><strong>{data.response_overdue}</strong></div>
+            <div><Clock3 size={18} /><span>Resoluciones fuera de plazo</span><strong>{data.resolution_overdue}</strong></div>
             <a href="#bodegas"><Boxes size={18} /><span>Suministros en el mínimo o por debajo</span><strong>{data.low_stock}</strong><ArrowRight size={15} /></a>
             <a href="#costos"><ReceiptText size={18} /><span>Costos del mes</span><strong>{money(data.monthly_cost)}</strong><ArrowRight size={15} /></a>
           </div>
@@ -47,7 +50,11 @@ export function DashboardPage() {
       </div>
       <section className="card">
         <div className="section-title padded"><div><h2>Tickets recientes</h2><p>Últimas solicitudes registradas</p></div>
-          <a href="#tickets" className="button small">Ver tickets <ArrowRight size={15} /></a></div>
+          <div className="section-title-actions">
+            <a href="#tickets" className="button small">Ver soporte <ArrowRight size={15} /></a>
+            <a href="#tickets-suministros" className="button small">Ver suministros <ArrowRight size={15} /></a>
+          </div>
+        </div>
         <Table rows={data.recent_tickets} rowKey={row => row.id} columns={[
           { header: 'Ticket', cell: row => <Cell primary={row.title} secondary={`#${row.id} · ${row.area_name}`} /> },
           { header: 'Tipo', cell: row => <Badge value={row.kind === 'repair' ? 'support' : row.kind} /> },

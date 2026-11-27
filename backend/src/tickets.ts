@@ -22,7 +22,7 @@ const staffInput = z.strictObject({
   ...core, asset_id: id.nullable(), kind: ticketKind, priority, category: categorySchema.optional(),
 });
 const portalInput = z.strictObject({
-  title: core.title, description: core.description, category: categorySchema, impact: impactLevel, kind: requestKind.default('support'),
+  title: core.title, description: core.description, category: categorySchema.optional(), impact: impactLevel, kind: requestKind.default('support'),
 });
 const triageInput = z.strictObject({ category: categorySchema, priority, assigned_to: id.nullable(), estimated_resolution_on: date.nullish() });
 const statusInput = z.strictObject({ status: states, detail: text(2000).nullable() });
@@ -122,6 +122,7 @@ export class TicketService {
   openPortal(body: unknown, user: User, image?: TicketImage) {
     const { impact, ...input } = parse(portalInput, body);
     if (user.area_id === null) throw new ConflictException('Pide a TIC que asigne un área a tu cuenta.');
+    if (input.kind === 'support' && !input.category) throw new BadRequestException('Selecciona una categoría para el ticket de soporte.');
     return this.create({ ...input, area_id: user.area_id, asset_id: null, priority: 'normal' }, 'portal', user, image, impact);
   }
 

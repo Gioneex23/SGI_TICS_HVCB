@@ -2,7 +2,7 @@
 
 ## Administración TIC
 
-- Desde **Tickets y reparaciones → Ver → Detalles**, abre **Clasificar y asignar** para guardar categoría, prioridad, responsable y la fecha tentativa de solución. La fecha es opcional, se comparte con el solicitante y su cambio queda en el historial. Los plazos de atención por prioridad conservan su cálculo.
+- Desde cualquiera de las dos colas de tickets, abre **Ver → Detalles → Clasificar y asignar** para guardar categoría, prioridad, responsable y la fecha tentativa de solución. La fecha es opcional, se comparte con el solicitante y su cambio queda en el historial. Los plazos de atención por prioridad conservan su cálculo.
 - **Actualizar estado** ofrece los cambios permitidos desde el estado actual. Desde **En curso**, TIC puede elegir **Pendiente del solicitante** o **En espera externa** y debe escribir el motivo. **Detalles** muestra el motivo de la espera vigente. **Historial** conserva los motivos registrados.
 - En **Configuración → Usuarios**, al crear un solicitante asigna su área. Usa **Editar** para completar o actualizar una cuenta existente. El cambio se aplica a las consultas nuevas y al acceso a las conversaciones. El usuario puede recargar el portal para actualizar la información de su perfil.
 
@@ -34,7 +34,7 @@ Las áreas, bodegas y cuentas que ya existían cuando se agregó la fecha muestr
 
 La bandeja recibe un evento por ticket creado o mensaje guardado desde la aplicación. Los solicitantes reciben la clasificación con responsable y los cambios a **En curso**, **Resuelto** y **Cerrado** de sus propias solicitudes. Abrir el aviso de un mensaje lleva directamente a **Conversación**. La lectura queda guardada por cuenta. Al responder, los avisos de mensajes anteriores desaparecen de la bandeja de quien respondió y los mensajes se conservan en el ticket.
 
-La aplicación consulta el contador cada 15 segundos mientras la pestaña está visible. El solicitante empieza en **Notificaciones** cuando inicia sesión con avisos sin leer. La bandeja carga una página cuando se abre y se refresca si cambia el contador. **Actualizar**, en el encabezado, fuerza una consulta. La conversación usa WebSockets para entregar mensajes inmediatamente. El [paso 10](10-ajustes-de-notificaciones-y-bodega.md) documenta estos ajustes y el alta de suministros.
+La aplicación consulta las novedades cada 15 segundos mientras la pestaña está visible. El solicitante empieza en **Notificaciones** cuando inicia sesión con avisos sin leer. Las novedades detectadas durante la sesión muestran un aviso con acceso a la bandeja. **Actualizar**, en el encabezado, fuerza una consulta. La conversación usa WebSockets para entregar mensajes inmediatamente.
 
 ```mermaid
 flowchart LR

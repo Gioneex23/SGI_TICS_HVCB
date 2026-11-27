@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { api, FixedAsset, Page, usePage } from './api';
 import { useWorkspace } from './context';
 import { dateTime } from './format';
-import { Await, Badge, Cell, DateFilters, Field, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
+import { Await, Badge, Cell, DateFilters, Field, Form, input, Modal, NewButton, PageActions, PagedTable, SearchBox } from './ui';
 
 export function FixedAssetsPage() {
   const { version, canWrite, saved } = useWorkspace();
@@ -14,14 +14,14 @@ export function FixedAssetsPage() {
   const [action, setAction] = useState<'new' | 'import'>();
   const close = () => setAction(undefined);
   return <>
+    {canWrite && <PageActions>
+      <button className="button" onClick={() => setAction('import')}><Upload size={16} />Importar CSV</button>
+      <NewButton onClick={() => setAction('new')}>Registrar activo fijo</NewButton>
+    </PageActions>}
     <section className="card"><div className="toolbar">
       <SearchBox placeholder="Buscar código patrimonial o equipo" value={search} onChange={setSearch} />
-      <div className="toolbar-buttons">
-        {canWrite && <button className="button" onClick={() => setAction('import')}><Upload size={16} />Importar CSV</button>}
-        {canWrite && <NewButton onClick={() => setAction('new')}>Registrar activo fijo</NewButton>}
-      </div>
+      <DateFilters label="Fecha de actualización" value={dates} onChange={setDates} />
     </div>
-    <div className="filter-row"><DateFilters label="Fecha de actualización" value={dates} onChange={setDates} /></div>
     <Await load={load}>{data => <PagedTable data={data} {...pagination}
       rowKey={row => row.id} columns={[
         { header: 'Activo fijo', cell: row => <Cell primary={row.name} secondary={row.code} /> },
