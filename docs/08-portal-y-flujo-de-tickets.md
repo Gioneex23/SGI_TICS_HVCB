@@ -1,29 +1,30 @@
 # 08 · Portal y flujo de tickets TIC
 
-El flujo adapta la clasificación, la asignación, las esperas y la confirmación del cierre descritas en la [guía de gestión de tickets de GuruSup](https://gurusup.com/es/blog/gestion-tickets).
+El flujo adapta la clasificación, la asignación y la confirmación del cierre descritas en la [guía de gestión de tickets de GuruSup](https://gurusup.com/es/blog/gestion-tickets).
 
 ```mermaid
 flowchart LR
   A["Solicitante registra su caso"] --> B["Nuevo"]
   B --> C["TIC clasifica y asigna"]
   C --> D["En curso"]
-  D --> E["Pendiente del solicitante"]
-  E -->|"El solicitante responde"| D
-  D --> F["En espera externa"]
-  F --> D
+  D -.-> E["Conversación para aclaraciones"]
+  D --> W["Pendiente del solicitante o en espera externa"]
+  W -->|"Retomar la atención"| D
+  W -->|"Registrar la solución"| G
   D --> G["Resuelto con una solución"]
-  G -->|"Confirmación"| H["Cerrado"]
-  G -->|"El problema persiste"| B
-  H -->|"Reapertura con motivo"| B
+  G -->|"TIC confirma"| H["Cerrado"]
+  G -->|"TIC registra que el problema persiste"| B
+  H -->|"TIC reabre con motivo"| B
 ```
 
 ## Operación del prototipo
 
-1. Un **solicitante** abre **Mis solicitudes**, indica área, categoría, impacto y urgencia y crea el ticket. La API calcula la prioridad inicial. El usuario puede ver sus casos, su historial y su conversación.
-2. En **Tickets y reparaciones**, **Administración** y **Operación** pueden filtrar por categoría, estado y cola. Atienden primero los casos activos de mayor prioridad. En **Ver → Detalles → Clasificar y asignar** eligen responsable y pueden ajustar la clasificación. Al iniciar atención sin responsable, se asigna a quien realiza esa acción.
-3. En **Conversación**, ambas partes reciben los mensajes en tiempo real. El servidor conserva la conversación en PostgreSQL, valida el permiso sobre el ticket y revalida la sesión de quienes reciben mensajes. Pedir información deja el caso pendiente del solicitante. Su siguiente mensaje reanuda la atención. La espera externa se reanuda desde el equipo TIC.
-4. Al resolver, TIC registra la solución. El solicitante puede confirmarla para cerrar el caso o reabrirlo con un motivo. El personal TIC también puede registrar la confirmación y cerrar. Un ticket cerrado conserva una conversación de solo lectura hasta su reapertura.
+1. Un **solicitante** abre **Mis solicitudes**, indica la categoría y el impacto que percibe sobre el servicio y envía el ticket. La API asigna el área de la cuenta. El impacto queda como referencia para TIC. La prioridad inicial es **Normal** hasta que TIC clasifique la solicitud. La portada muestra tarjetas de solicitudes activas del área. Los tickets propios incluyen el detalle, el historial y la conversación.
+2. En **Tickets y reparaciones**, **Administración** puede filtrar por fecha, categoría, estado, prioridad y cola. Al filtrar por estado o prioridad, los tickets se ordenan por llegada. En **Ver → Detalles → Clasificar y asignar** registra el responsable y la fecha tentativa de solución. El solicitante recibe un aviso cuando TIC guarda una asignación o cambia la clasificación de una solicitud que tiene responsable.
+3. En un ticket **En curso**, TIC puede elegir **Pendiente del solicitante** o **En espera externa** desde **Actualizar estado**. El formulario requiere un motivo. El solicitante lo ve en **Detalles** y el sistema lo conserva en **Historial**. Si el solicitante responde en **Conversación** cuando el ticket está pendiente de él, la atención vuelve a **En curso**. TIC puede reanudar o resolver un ticket en cualquiera de los dos estados de espera.
+4. TIC registra la solución, confirma el cierre y puede reabrir con un motivo. El solicitante consulta los avances y puede comunicar si el problema persiste mientras la conversación esté abierta. Un ticket cerrado conserva una conversación de solo lectura.
 5. **Consulta** conserva el acceso de lectura a los módulos internos y al historial de estados. El chat está disponible para los usuarios que atienden el caso y su solicitante.
+6. **Notificaciones** muestra los tickets nuevos, los mensajes recibidos y los cambios de estado de las solicitudes propias. Abrir una notificación la marca como leída para esa cuenta. Al responder, desaparecen los avisos de los mensajes anteriores de esa conversación. En TIC, el aviso de ticket nuevo se retira al actualizar su estado por primera vez. **Limpiar resueltas y cerradas** retira de la bandeja propia los avisos visibles de tickets en esos estados.
 
 Las reparaciones pasan el equipo a mantenimiento al iniciar el trabajo y lo dejan disponible al registrar la solución. Los estados de espera conservan el mantenimiento. Una reapertura vuelve a la cola y pasa de nuevo por el inicio de atención.
 
@@ -40,16 +41,13 @@ Los plazos son ejemplos en horas corridas, medidos desde el alta. Cambiar la pri
 
 ## Cuentas y datos
 
-Con `DEMO_DATA=true` y una clave de al menos 12 caracteres en `DEMO_ACCOUNT_PASSWORD`, `npm run db:seed` agrega las cuentas ficticias con contraseñas derivadas por scrypt. El seed conserva las cuentas y registros existentes.
+Crea las cuentas de Administración o Consulta en **Configuración → Usuarios** e identifica cada una por su cédula. Para una instalación nueva, usa `npm run db:admin` para crear el primer administrador. Las contraseñas deben tener de 12 a 128 caracteres y se almacenan como hashes de scrypt.
 
-- Solicitud: `solicitante1@example.test`, `solicitante2@example.test` y `solicitante3@example.test`.
-- Administración: `admin.demo1@example.test` y `admin.demo2@example.test`.
-
-Se agregan 20 equipos `TIC-PAG-001` a `TIC-PAG-020`, 20 tickets y 20 préstamos vinculados en el área TIC. Hay tickets en los seis estados y préstamos activos, vencidos y devueltos. Desde dos perfiles de navegador distintos inicia sesión como solicitante y como administrador para probar la misma conversación.
+Los 20 escenarios de paginación de TIC están disponibles para carga manual con `npm run db:seed` y `DEMO_DATA=true` sobre una base de demostración. Para probar la conversación con cuentas creadas manualmente, inicia sesión como solicitante y como administrador desde dos perfiles de navegador.
 
 ## Consultar PostgreSQL desde pgAdmin
 
-En pgAdmin, usa **Servers → Register → Server**. En **General**, escribe un nombre como `Hospital TIC local`. En **Connection**, configura los valores de tu `DATABASE_URL`. En el prototipo de esta computadora son los siguientes:
+Desde la raíz del proyecto, ejecuta `npm run db:up` para iniciar PostgreSQL si está detenido. En pgAdmin de escritorio, usa **Servers → Register → Server**. En **General**, escribe un nombre como `Hospital TIC local`. En **Connection**, usa los datos del `.env` de la raíz del proyecto. Para la instancia nativa del prototipo, usa estos valores.
 
 | Campo | Valor |
 | --- | --- |
@@ -57,7 +55,9 @@ En pgAdmin, usa **Servers → Register → Server**. En **General**, escribe un 
 | Port | `55432` |
 | Maintenance database | `hospital_inventory` |
 | Username | `hospital` |
-| Password | Valor de `POSTGRES_PASSWORD` en el `.env` local |
+| Password | Contraseña del usuario PostgreSQL `hospital`. En el `.env` de este prototipo coincide con `POSTGRES_PASSWORD`. |
+
+En una instalación nativa, `DATABASE_URL` contiene la credencial que usa la aplicación. Si sus valores difieren, usa la contraseña de esa URL, decodificada si contiene secuencias como `%40` para `@`. El contenedor Docker emplea `POSTGRES_PASSWORD` al crear la base por primera vez. Si pgAdmin conservó una contraseña anterior, haz clic derecho en el servidor registrado, elige **Clear Saved Password** y vuelve a conectarte con la contraseña actual.
 
 Con PostgreSQL activo, abre **Databases → hospital_inventory → Schemas → public → Tables**. Ahí están `assets`, `loans`, `tickets`, `users`, `ticket_history` y `ticket_messages`. En **Query Tool**, puedes comprobar la primera vista de tickets con una consulta de lectura:
 
@@ -84,4 +84,4 @@ Consulta la [documentación oficial de registro de servidores en pgAdmin](https:
 | `frontend/src/ticket-detail.tsx` | Comparte el detalle, historial y acciones autorizadas. |
 | `frontend/src/ticket-thread.tsx` | Abre el socket al entrar en Conversación y lo cierra al salir. |
 
-El portal usa `GET/POST /api/portal/tickets` y el detalle, historial y estado bajo `/api/portal/tickets/:id`. TIC usa `/api/tickets` y su ruta `PATCH /api/tickets/:id/triage`. La conversación carga su historial con `GET /api/ticket-messages/:id` y usa Socket.IO en `/api/ticket-chat`. El proxy HTTPS del despliegue debe reenviar el upgrade de WebSocket y conservar la cabecera Host pública.
+El portal usa `GET/POST /api/portal/tickets` y consulta detalle e historial bajo `/api/portal/tickets/:id`. TIC usa `PATCH /api/tickets/:id/triage` para clasificar y `PATCH /api/tickets/:id/status` para cambiar el estado. La conversación carga su historial con `GET /api/ticket-messages/:id` y usa Socket.IO en `/api/ticket-chat`. El proxy HTTPS del despliegue debe reenviar el upgrade de WebSocket y conservar la cabecera Host pública. El [paso 09](09-ux-tickets-y-notificaciones.md) documenta el acceso por área, los filtros y la bandeja.

@@ -1,6 +1,6 @@
 # 07 · Paginación y carga por sección
 
-Los listados muestran hasta 20 filas. **Anterior** y **Siguiente** solicitan una sola página al servidor. Al cambiar un filtro, la lista vuelve a la primera página.
+Los listados empiezan con 10 filas por página. El selector **Por página** permite elegir 10, 20, 30, 40 o 50. **Anterior** y **Siguiente** solicitan una sola página al servidor. Al cambiar el tamaño o un filtro, la lista vuelve a la primera página.
 
 El selector de equipo al crear un ticket muestra hasta 10 coincidencias del área elegida. Escribe parte del código TIC, nombre o serie para encontrar otros equipos. Los desplegables de préstamos, costos, bodegas, áreas y activos fijos funcionan de la misma manera.
 
@@ -8,7 +8,7 @@ El selector de equipo al crear un ticket muestra hasta 10 coincidencias del áre
 flowchart LR
   N["Abrir una sección"] --> M["Cargar su módulo de React"]
   M --> P["Solicitar la página y filtros actuales"]
-  P --> D[("PostgreSQL: filtrar y devolver hasta 20 filas")]
+  P --> D[("PostgreSQL: filtrar y devolver la página en el tamaño elegido")]
   S["Abrir un selector y escribir"] --> X["Buscar hasta 10 opciones"]
   D --> R["Mostrar resultados"]
   X --> R
@@ -31,4 +31,4 @@ flowchart LR
 - `GET /api/assets/options?purpose=ticket&area=1&q=monitor` devuelve hasta 10 equipos elegibles. Otros selectores usan sus propias rutas `/options`.
 - `GET /api/reports/export?type=inventory&area=1` genera una descarga explícita. Cambiar de página en la vista previa no vuelve a generar el CSV.
 
-La configuración local está en `.env`. El archivo versionado `.env.example` sirve como plantilla de instalación.
+La configuración local está en `.env`. `npm run db:up` genera el archivo si falta.

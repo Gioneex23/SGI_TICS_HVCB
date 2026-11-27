@@ -1,9 +1,9 @@
-import { BadRequestException, Controller, Get, Query, Res } from '@nestjs/common';
+import { Controller, Get, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { Database } from './database';
-import { date, localDate, parse } from './validation';
-import { getPage, pageNumber, queryId } from './listing';
+import { localDate, parse } from './validation';
+import { dateFields, dateRange, dateSql, getPage, pageFields, queryId } from './listing';
 
 @Controller('dashboard')
 export class DashboardController {
@@ -46,61 +46,63 @@ export class DashboardController {
   }
 }
 
-const datePredicate = (field: string) => `($2::date IS NULL OR ${field} >= $2::date)
-  AND ($3::date IS NULL OR ${field} <= $3::date)`;
-const localDay = (field: string) => `(${field} AT TIME ZONE 'America/Guayaquil')::date`;
-
 const reports = {
   inventory: {
     columns: ['Código TIC','Equipo','Categoría','Serie','Área','Bodega','Activo fijo','Estado'],
     sql: `SELECT a.tag,a.name,a.category,a.serial,d.name AS area,w.name AS warehouse,f.code AS fixed_asset,a.status
       FROM assets a JOIN areas d ON d.id=a.area_id LEFT JOIN warehouses w ON w.id=a.warehouse_id
-      LEFT JOIN fixed_assets f ON f.id=a.fixed_asset_id WHERE ($1::int IS NULL OR a.area_id=$1)`,
+      LEFT JOIN fixed_assets f ON f.id=a.fixed_asset_id WHERE ($1::int IS NULL OR a.area_id=$1)
+      AND ${dateSql('a.created_at',2)}`,
     order: 'a.tag',
   },
   loans: {
-    columns: ['Préstamo','Código TIC','Persona o servicio','Área','Salida','Vencimiento','Devolución','Nota de salida','Nota de devolución'],
-    sql: `SELECT l.id,a.tag,l.borrower,d.name AS area,l.checked_out_at,l.due_on::text,l.returned_at,l.note,l.return_note
+    columns: ['Préstamo','Código TIC','Responsable receptor','Área','Entregado por TIC','Salida','Vencimiento','Devolución','Nota de salida','Nota de devolución'],
+    sql: `SELECT l.id,a.tag,l.borrower,d.name AS area,l.issued_by_name,l.checked_out_at,l.due_on::text,l.returned_at,l.note,l.return_note
       FROM loans l JOIN assets a ON a.id=l.asset_id JOIN areas d ON d.id=l.area_id
-      WHERE ($1::int IS NULL OR l.area_id=$1) AND ${datePredicate(localDay('l.checked_out_at'))}`,
+      WHERE ($1::int IS NULL OR l.area_id=$1) AND ${dateSql('l.checked_out_at',2)}`,
     order: 'l.checked_out_at DESC,l.id DESC',
   },
   tickets: {
     columns: ['Ticket','Asunto','Descripción','Área','Código TIC','Tipo','Categoría','Canal','Prioridad','Estado','Responsable',
-      'Creación','Límite primera respuesta','Primera respuesta','Límite resolución','Resolución registrada','Cierre','Solución'],
-    sql: `SELECT t.id,t.title,t.description,d.name AS area,a.tag,t.kind,t.category,t.source,t.priority,t.status,u.name AS assignee,
-      t.created_at,t.response_due_at,t.first_response_at,t.resolution_due_at,t.resolved_at,t.closed_at,t.resolution
+      'Creación','Límite primera respuesta','Primera respuesta','Límite resolución','Fecha tentativa de solución','Resolución registrada','Cierre','Solución'],
+    sql: `SELECT t.id,t.title,t.description,d.name AS area,a.tag,
+      CASE WHEN t.kind='supply' THEN 'supply' ELSE 'support' END AS kind,t.category,t.source,t.priority,t.status,u.name AS assignee,
+      t.created_at,t.response_due_at,t.first_response_at,t.resolution_due_at,t.estimated_resolution_on::text,
+      t.resolved_at,t.closed_at,t.resolution
       FROM tickets t JOIN areas d ON d.id=t.area_id LEFT JOIN assets a ON a.id=t.asset_id LEFT JOIN users u ON u.id=t.assigned_to
-      WHERE ($1::int IS NULL OR t.area_id=$1) AND ${datePredicate(localDay('t.created_at'))}`,
+      WHERE ($1::int IS NULL OR t.area_id=$1) AND ${dateSql('t.created_at',2)}`,
     order: 't.created_at DESC,t.id DESC',
   },
   costs: {
     columns: ['Costo','Código TIC','Ticket','Área','Tipo','Monto USD','Fecha','Concepto'],
     sql: `SELECT c.id,a.tag,c.ticket_id,d.name AS area,c.kind,c.amount,c.incurred_on::text,c.description
       FROM costs c JOIN assets a ON a.id=c.asset_id JOIN areas d ON d.id=c.area_id
-      WHERE ($1::int IS NULL OR c.area_id=$1) AND ${datePredicate('c.incurred_on')}`,
+      WHERE ($1::int IS NULL OR c.area_id=$1) AND ${dateSql('c.incurred_on',2,true)}`,
     order: 'c.incurred_on DESC,c.id DESC',
   },
   history: {
     columns: ['Registro','Código TIC','Área','Evento','Detalle','Responsable','Fecha'],
-    sql: `SELECT h.id,a.tag,d.name AS area,h.kind,h.detail,u.name AS actor,h.created_at
-      FROM asset_history h JOIN assets a ON a.id=h.asset_id JOIN areas d ON d.id=h.area_id JOIN users u ON u.id=h.actor_id
-      WHERE ($1::int IS NULL OR h.area_id=$1) AND ${datePredicate(localDay('h.created_at'))}`,
+    sql: `SELECT h.id,a.tag,d.name AS area,h.kind,h.detail,coalesce(u.name,'Usuario eliminado') AS actor,h.created_at
+      FROM asset_history h JOIN assets a ON a.id=h.asset_id JOIN areas d ON d.id=h.area_id LEFT JOIN users u ON u.id=h.actor_id
+      WHERE ($1::int IS NULL OR h.area_id=$1) AND ${dateSql('h.created_at',2)}`,
     order: 'h.created_at DESC,h.id DESC',
   },
   stock: {
     columns: ['SKU','Suministro','Unidad','Área','Bodega','Existencia','Mínimo'],
     sql: `SELECT p.sku,p.name,p.unit,d.name AS area,w.name AS warehouse,s.quantity,s.minimum
       FROM stock s JOIN supplies p ON p.id=s.supply_id JOIN warehouses w ON w.id=s.warehouse_id
-      JOIN areas d ON d.id=w.area_id WHERE ($1::int IS NULL OR w.area_id=$1)`,
+      JOIN areas d ON d.id=w.area_id
+      LEFT JOIN LATERAL (SELECT created_at FROM stock_movements
+        WHERE warehouse_id=s.warehouse_id AND supply_id=s.supply_id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
+      WHERE ($1::int IS NULL OR w.area_id=$1) AND ${dateSql('last.created_at',2)}`,
     order: 'd.name,w.name,p.name,w.id,p.id',
   },
   movements: {
     columns: ['Movimiento','SKU','Suministro','Área','Bodega','Variación','Saldo','Motivo','Responsable','Fecha'],
-    sql: `SELECT m.id,p.sku,p.name,d.name AS area,w.name AS warehouse,m.delta,m.balance,m.reason,u.name AS actor,m.created_at
+    sql: `SELECT m.id,p.sku,p.name,d.name AS area,w.name AS warehouse,m.delta,m.balance,m.reason,coalesce(u.name,'Usuario eliminado') AS actor,m.created_at
       FROM stock_movements m JOIN supplies p ON p.id=m.supply_id JOIN warehouses w ON w.id=m.warehouse_id
-      JOIN areas d ON d.id=w.area_id JOIN users u ON u.id=m.actor_id
-      WHERE ($1::int IS NULL OR w.area_id=$1) AND ${datePredicate(localDay('m.created_at'))}`,
+      JOIN areas d ON d.id=w.area_id LEFT JOIN users u ON u.id=m.actor_id
+      WHERE ($1::int IS NULL OR w.area_id=$1) AND ${dateSql('m.created_at',2)}`,
     order: 'm.created_at DESC,m.id DESC',
   },
 };
@@ -108,7 +110,7 @@ const reports = {
 const statusLabels: Record<string, string> = {
   available: 'Disponible', loaned: 'Prestado', maintenance: 'En reparación', retired: 'De baja',
   open: 'Nuevo', in_progress: 'En curso', waiting_user: 'Pendiente del solicitante', waiting_external: 'En espera externa',
-  resolved: 'Resuelto', closed: 'Cerrado', support: 'Soporte',
+  resolved: 'Resuelto', closed: 'Cerrado', support: 'Soporte', supply: 'Suministros',
   general: 'General', equipment: 'Equipos', access: 'Accesos', software: 'Software', network: 'Red y conectividad',
   portal: 'Portal de solicitudes', staff: 'Registro TIC',
   repair: 'Reparación', replacement: 'Cambio', other: 'Otro', low: 'Baja', normal: 'Normal',
@@ -123,15 +125,14 @@ const timestamp = new Intl.DateTimeFormat('es-EC', {
 
 const reportQuery = z.strictObject({
   type: z.enum(['inventory','loans','tickets','costs','history','stock','movements']),
-  area: queryId, from: date.optional(), to: date.optional(), page: pageNumber,
+  area: queryId, ...dateFields, ...pageFields,
 });
 
 function describeReport(query: unknown) {
-  const { type, area, from, to, page } = parse(reportQuery, query);
-  if (from && to && from > to) throw new BadRequestException('La fecha inicial debe ser anterior o igual a la final.');
-  const params = type === 'inventory' || type === 'stock' ? [area ?? null] : [area ?? null,from ?? null,to ?? null];
+  const { type, area, page, pageSize, ...range } = parse(reportQuery, query);
+  const params = [area ?? null,...dateRange(range)];
   return {
-    ...reports[type], type, page, params,
+    ...reports[type], type, page, pageSize, params,
     format: (row: Record<string, unknown>) => Object.entries(row).map(([key, value]) => {
       if (value instanceof Date) return timestamp.format(value);
       if (value && ['status','kind','priority','category','source'].includes(key)) {
@@ -171,8 +172,8 @@ export class ReportsController {
 
   @Get()
   async report(@Query() query: unknown) {
-    const { columns, sql, order, params, page, format } = describeReport(query);
-    const { items, ...result } = await getPage(this.db, sql, order, params, page);
+    const { columns, sql, order, params, page, pageSize, format } = describeReport(query);
+    const { items, ...result } = await getPage(this.db, sql, order, params, { page, pageSize });
     return { columns, rows: items.map(format), ...result };
   }
 

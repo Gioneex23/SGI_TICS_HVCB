@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { api, Asset, Choice, EventRow, Page, queryPath, usePage } from './api';
 import { useWorkspace } from './context';
-import { labels } from './format';
+import { dateTime, labels } from './format';
 import { RemotePicker, warehouseOptions } from './picker';
-import { Await, Badge, Cell, Field, Filter, Form, input, Modal, NewButton, optional, PagedTable, Pagination, SearchBox, Timeline } from './ui';
+import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, optional, PagedTable, Pagination, SearchBox, Timeline } from './ui';
 
 function AssetEditor({ asset, close }: { asset?: Asset; close: () => void }) {
   const { selectedArea, saved } = useWorkspace();
@@ -41,18 +41,22 @@ function AssetEditor({ asset, close }: { asset?: Asset; close: () => void }) {
 }
 
 function AssetHistory({ asset, close }: { asset: Asset; close: () => void }) {
-  const { load, setPage } = usePage<Page<EventRow>>(`/assets/${asset.id}/history`, {});
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const { load, pagination } = usePage<Page<EventRow>>(`/assets/${asset.id}/history`, { ...dates });
   return <Modal title={`Historial · ${asset.tag}`} close={close}>
-    <p className="form-note">{asset.name}</p><Await load={load}>{data =>
-      <><Timeline rows={data.items} /><Pagination data={data} onPage={setPage} /></>}</Await>
+    <p className="form-note">{asset.name}</p>
+    <DateFilters label="Fecha del evento" value={dates} onChange={setDates} />
+    <Await load={load}>{data =>
+      <><Timeline rows={data.items} /><Pagination data={data} {...pagination} /></>}</Await>
   </Modal>;
 }
 
 export function AssetsPage() {
-  const { area, version, canWrite, admin, saved } = useWorkspace();
+  const { area, version, canWrite, saved } = useWorkspace();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const { load, setPage } = usePage<Page<Asset>>('/assets', { area, status, q: search }, version);
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const { load, pagination } = usePage<Page<Asset>>('/assets', { area, status, q: search, ...dates }, version);
   const [modal, setModal] = useState<{ mode: 'new' } | { mode: 'edit' | 'history' | 'retire'; asset: Asset }>();
   const close = () => setModal(undefined);
   return <>
@@ -65,16 +69,18 @@ export function AssetsPage() {
         </Filter>
         {canWrite && <NewButton onClick={() => setModal({ mode: 'new' })}>Registrar equipo</NewButton>}
       </div>
-      <Await load={load}>{data => <PagedTable data={data} onPage={setPage}
+      <div className="filter-row"><DateFilters label="Fecha de registro" value={dates} onChange={setDates} /></div>
+      <Await load={load}>{data => <PagedTable data={data} {...pagination}
         rowKey={asset => asset.id} columns={[
           { header: 'Equipo', cell: asset => <Cell primary={asset.name} secondary={asset.tag + ' · ' + asset.category} /> },
           { header: 'Área y bodega', cell: asset => <Cell primary={asset.area_name} secondary={asset.warehouse_name} /> },
           { header: 'Activo fijo', cell: asset => asset.fixed_code ?? '—' },
           { header: 'Estado', cell: asset => <Badge value={asset.status} /> },
+          { header: 'Registro', cell: asset => dateTime(asset.created_at) },
           { header: 'Acciones', cell: asset => <div className="table-actions">
             <button className="button small" onClick={() => setModal({ mode: 'history', asset })}>Historial</button>
             {canWrite && <button className="button small" onClick={() => setModal({ mode: 'edit', asset })}>Editar</button>}
-            {admin && asset.status === 'available' && <button className="button small" onClick={() => setModal({ mode: 'retire', asset })}>Baja</button>}
+            {canWrite && asset.status === 'available' && <button className="button small" onClick={() => setModal({ mode: 'retire', asset })}>Baja</button>}
           </div> },
         ]} />}</Await>
     </section>

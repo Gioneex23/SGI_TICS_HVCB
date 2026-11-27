@@ -4,6 +4,7 @@ import { AuthController, Public, SessionGuard, UsersController } from './auth';
 import { CatalogController } from './catalog';
 import { Database } from './database';
 import { AssetsController, LoansController } from './inventory';
+import { NotificationsController } from './notifications';
 import { DashboardController, ReportsController } from './reports';
 import { CostsController } from './support';
 import { PortalTicketsController, TicketsController, TicketService } from './tickets';
@@ -29,7 +30,8 @@ class HealthController {
 @Module({
   controllers: [
     HealthController, AuthController, UsersController, CatalogController, AssetsController, LoansController,
-    TicketsController, PortalTicketsController, TicketChatController, CostsController, WarehouseController, DashboardController, ReportsController,
+    TicketsController, PortalTicketsController, TicketChatController, NotificationsController, CostsController,
+    WarehouseController, DashboardController, ReportsController,
   ],
   providers: [Database, TicketService, TicketChatService, TicketChatGateway, { provide: APP_GUARD, useClass: SessionGuard }],
 })

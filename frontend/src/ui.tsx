@@ -1,8 +1,13 @@
-import { ChevronDown, Inbox, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, Cross, Inbox, Plus, Search, X } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { errorText, Load } from './api';
 import type { EventRow, Page, PageInfo } from './api';
 import { dateTime, labels } from './format';
+
+export function Brand() {
+  return <div className="brand"><div className="brand-mark"><Cross size={23} strokeWidth={2.2} /></div>
+    <div><strong>Hospital Verdi Cevallos</strong><small>Gestión de inventario TIC</small></div></div>;
+}
 
 export function NewButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return <button className="button primary" onClick={onClick}><Plus size={17} />{children}</button>;
@@ -21,6 +26,20 @@ export function Filter({ label, value, onChange, children }: { label: string; va
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
+}
+export interface DateRange { from: string; to: string }
+export function DateFilters({ label, value, onChange }: {
+  label: string; value: DateRange; onChange: (range: DateRange) => void;
+}) {
+  return <fieldset className="date-filters">
+    <legend>{label}</legend>
+    <Field label="Desde"><input type="date" aria-label={label + ' desde'} value={value.from} max={value.to || undefined}
+      onChange={event => onChange({ ...value, from: event.target.value })} /></Field>
+    <Field label="Hasta"><input type="date" aria-label={label + ' hasta'} value={value.to} min={value.from || undefined}
+      onChange={event => onChange({ ...value, to: event.target.value })} /></Field>
+    {(value.from || value.to) && <button type="button" className="button small" aria-label={'Limpiar ' + label.toLowerCase()}
+      onClick={() => onChange({ from: '', to: '' })}>Limpiar</button>}
+  </fieldset>;
 }
 export function Message({ children }: { children: ReactNode }) {
   return <p className="error" role="alert">{children}</p>;
@@ -45,20 +64,28 @@ export function Table<T>({ rows, columns, rowKey }: TableProps<T>) {
   </table></div></>;
 }
 
-export function Pagination({ data, onPage }: { data: PageInfo; onPage: (page: number) => void }) {
+type PaginationActions = { onPage: (page: number) => void; onPageSize: (size: number) => void };
+
+export function Pagination({ data, onPage, onPageSize }: { data: PageInfo } & PaginationActions) {
   const { page, pageSize, total } = data;
-  if (total <= pageSize) return null;
-  const last = Math.ceil(total / pageSize);
+  const last = Math.max(1, Math.ceil(total / pageSize));
   return <nav className="pagination" aria-label="Paginación">
-    <span>{(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} de {total} · Página {page} de {last}</span>
-    <button type="button" className="button small" disabled={page <= 1} onClick={() => onPage(page - 1)}>Anterior</button>
-    <button type="button" className="button small" disabled={page >= last} onClick={() => onPage(page + 1)}>Siguiente</button>
+    <label className="page-size">Por página
+      <select value={pageSize} onChange={event => onPageSize(Number(event.target.value))}>
+        {[10,20,30,40,50].map(size => <option key={size} value={size}>{size}</option>)}
+      </select>
+    </label>
+    <span>{total ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} de ${total} · Página ${page} de ${last}` : '0 registros'}</span>
+    {last > 1 && <div className="pagination-buttons">
+      <button type="button" className="button small" disabled={page <= 1} onClick={() => onPage(page - 1)}>Anterior</button>
+      <button type="button" className="button small" disabled={page >= last} onClick={() => onPage(page + 1)}>Siguiente</button>
+    </div>}
   </nav>;
 }
 
-export function PagedTable<T>({ data, onPage, ...table }: Omit<TableProps<T>, 'rows'> &
-  { data: Page<T>; onPage: (page: number) => void }) {
-  return <><Table rows={data.items} {...table} /><Pagination data={data} onPage={onPage} /></>;
+export function PagedTable<T>({ data, onPage, onPageSize, ...table }: Omit<TableProps<T>, 'rows'> &
+  { data: Page<T> } & PaginationActions) {
+  return <><Table rows={data.items} {...table} /><Pagination data={data} onPage={onPage} onPageSize={onPageSize} /></>;
 }
 export function Cell({ primary, secondary }: { primary: ReactNode; secondary?: ReactNode }) {
   return <div className="cell"><strong>{primary}</strong>{secondary && <small>{secondary}</small>}</div>;
@@ -73,9 +100,9 @@ export function Modal({ title, close, children }: { title: string; close: () => 
     <div className="dialog-body">{children}</div>
   </dialog>;
 }
-export function Form({ submit, done, close, children, submitLabel = 'Guardar', disabled = false }:
+export function Form({ submit, done, close, children, submitLabel = 'Guardar', disabled = false, onDelete }:
   { submit: (data: FormData) => Promise<unknown>; done: () => void; close: () => void; children: ReactNode;
-    submitLabel?: string; disabled?: boolean }) {
+    submitLabel?: string; disabled?: boolean; onDelete?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const saving = useRef(false);
@@ -92,6 +119,7 @@ export function Form({ submit, done, close, children, submitLabel = 'Guardar', d
   return <form onSubmit={send} className="editor">
     {children}{error && <Message>{error}</Message>}
     <div className="form-actions">
+      {onDelete && <button type="button" className="button delete-action" onClick={onDelete} disabled={busy}>Eliminar</button>}
       <button type="button" className="button" onClick={close} disabled={busy}>Cancelar</button>
       <button type="submit" className="button primary" disabled={busy || disabled}>{busy ? 'Guardando…' : submitLabel}</button>
     </div>

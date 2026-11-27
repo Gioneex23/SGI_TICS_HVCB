@@ -3,7 +3,7 @@ WITH local_day AS (
 ), demo_owner AS (
   SELECT coalesce((SELECT id FROM users WHERE email='solicitante1@example.test'), $2::int) AS id
 ), demo_staff AS (
-  SELECT coalesce((SELECT id FROM users WHERE email='admin.demo1@example.test'), $2::int) AS id
+  SELECT $2::int AS id
 ), new_assets AS (
   INSERT INTO assets(tag,name,category,serial,status,area_id,warehouse_id)
   SELECT 'TIC-PAG-' || to_char(i,'FM000'), 'Equipo TIC de prueba ' || i,

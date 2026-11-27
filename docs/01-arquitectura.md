@@ -16,7 +16,7 @@ flowchart LR
 | `package.json` | Declara los dos espacios de trabajo y los comandos comunes. |
 | `package-lock.json` | Fija las versiones resueltas por npm. Se instala con `npm ci`. |
 | `.gitignore` | Excluye secretos locales, dependencias, compilados y registros de ejecución. |
-| `.env.example` | Lista la configuración copiada a `.env` en desarrollo. |
+| `.env` | Contiene la configuración local y las credenciales. `npm run db:up` lo genera si falta. |
 | `database/compose.yaml` | Levanta PostgreSQL 17 con un volumen persistente y un puerto local. |
 | `backend/package.json` | Dependencias y comandos del servidor NestJS. |
 | `backend/tsconfig.json` | Configura TypeScript estricto y los decoradores de NestJS. |

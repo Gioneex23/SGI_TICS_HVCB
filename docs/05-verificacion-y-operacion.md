@@ -23,7 +23,7 @@ Para la última orden, define `TEST_DATABASE_URL` con una base PostgreSQL de pru
 
 ## Preparación para un piloto interno
 
-- Configura una base persistente para producción. Usa credenciales distintas de las del ejemplo, conserva `DEMO_DATA=false`, aplica migraciones con `npm run db:migrate` y ejecuta el seed para la cuenta inicial.
+- Configura una base persistente para producción. Conserva `DEMO_DATA=false`, aplica migraciones con `npm run db:migrate` y crea la cuenta inicial con `npm run db:admin`.
 - Compila ambas aplicaciones. Sirve `frontend/dist` con un servidor HTTP y configura el proxy HTTPS para reenviar `/api` a NestJS, que se inicia con `npm start`. Activa `NODE_ENV=production` y `COOKIE_SECURE=true`. Sirve web y API con el mismo origen público.
 - Configura respaldos y verifica su restauración. Vigila `GET /api/health` y centraliza los registros de ejecución. El límite de intentos de inicio de sesión es por instancia y dirección de conexión. Si se usa un proxy compartido o réplicas de API, configura el límite de solicitudes en el acceso a la red.
 - Usa el sistema con inventario y soporte tecnológico. En descripciones o notas, registra datos de equipos y trabajo técnico. Evita incluir información clínica.

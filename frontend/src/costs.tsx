@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { api, Choice, Cost, Page, queryPath, usePage } from './api';
+import { api, Choice, Cost, Page, usePage } from './api';
 import { useWorkspace } from './context';
 import { dateOnly, labels, money, today } from './format';
 import { assetOptions, RemotePicker } from './picker';
-import { Await, Badge, Cell, Field, Filter, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
+import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
 
 function CostEditor({ close }: { close: () => void }) {
   const { area, saved } = useWorkspace();
@@ -15,10 +15,9 @@ function CostEditor({ close }: { close: () => void }) {
       asset_id: asset?.id, ticket_id: ticket?.id ?? null, kind: input(form, 'kind'),
       amount: input(form, 'amount').replace(',', '.'), description: input(form, 'description'), incurred_on: input(form, 'date'),
     } })}>
-    <RemotePicker label="Equipo" path={assetOptions('cost', area)} value={asset}
-      onChange={option => { setAsset(option); setTicket(null); }} />
-    <RemotePicker label="Ticket relacionado (opcional)" path={queryPath('/tickets/options', { asset: asset?.id })}
-      disabled={!asset} value={ticket} onChange={setTicket} placeholder="Sin ticket" />
+    <RemotePicker label="Equipo" path={assetOptions('cost', area)} value={asset} onChange={setAsset} />
+    <RemotePicker label="Ticket relacionado (opcional)" path="/tickets/options" value={ticket} onChange={setTicket}
+      placeholder="Busca por número o asunto" />
     <div className="field-grid">
       <Field label="Tipo"><select name="kind">{['repair','replacement','other'].map(key =>
         <option key={key} value={key}>{labels[key]}</option>)}</select></Field>
@@ -33,7 +32,8 @@ export function CostsPage() {
   const { area, version, canWrite } = useWorkspace();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('');
-  const { load, setPage } = usePage<Page<Cost> & { amount: string }>('/costs', { area, kind, q: search }, version);
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const { load, pagination } = usePage<Page<Cost> & { amount: string }>('/costs', { area, kind, q: search, ...dates }, version);
   const [creating, setCreating] = useState(false);
   const close = () => setCreating(false);
   return <>
@@ -43,10 +43,12 @@ export function CostsPage() {
         <option value="">Todos los tipos</option>{['repair','replacement','other'].map(key => <option key={key} value={key}>{labels[key]}</option>)}
       </Filter>
       {canWrite && <NewButton onClick={() => setCreating(true)}>Registrar costo</NewButton>}
-    </div><Await load={load}>{data => <>
+    </div>
+    <div className="filter-row"><DateFilters label="Fecha del gasto" value={dates} onChange={setDates} /></div>
+    <Await load={load}>{data => <>
       <div className="table-summary"><span>{data.total} costos</span>
         <strong>Total filtrado {money(data.amount)}</strong></div>
-        <PagedTable data={data} onPage={setPage} rowKey={row => row.id} columns={[
+        <PagedTable data={data} {...pagination} rowKey={row => row.id} columns={[
           { header: 'Concepto', cell: row => <Cell primary={row.description} secondary={row.ticket_id ? `Ticket #${row.ticket_id}` : row.actor_name} /> },
           { header: 'Equipo', cell: row => <Cell primary={row.asset_tag} secondary={row.area_name} /> },
           { header: 'Tipo', cell: row => <Badge value={row.kind} /> },

@@ -1,30 +1,48 @@
 import { useEffect, useState } from 'react';
 
-export type Role = 'admin' | 'operator' | 'viewer' | 'requester';
+export type Role = 'admin' | 'consultation';
 export type AssetStatus = 'available' | 'loaned' | 'maintenance' | 'retired';
 export type TicketStatus = 'open' | 'in_progress' | 'waiting_user' | 'waiting_external' | 'resolved' | 'closed';
-export interface User { id: number; name: string; email: string; role: Role }
-export interface Area { id: number; name: string; code: string }
-export interface Warehouse { id: number; name: string; kind: 'equipment' | 'supplies'; area_id: number; area_name: string }
+export type TicketKind = 'support' | 'repair' | 'supply';
+export interface User {
+  id: number; name: string; email: string; role: Role; area_id: number | null;
+}
+export interface ManagedUser extends User {
+  cedula: string | null;
+  area_name?: string | null; created_at?: string | null;
+}
+export interface Area { id: number; name: string; code: string; created_at: string | null }
+export interface Warehouse { id: number; name: string; kind: 'equipment' | 'supplies'; area_id: number; area_name: string; created_at: string | null }
 export interface FixedAsset { id: number; code: string; name: string; source: 'manual' | 'csv'; updated_at: string; equipment_tag: string | null }
 export interface Asset {
   id: number; tag: string; name: string; category: string; serial: string | null; status: AssetStatus;
   area_id: number; area_name: string; warehouse_id: number | null; warehouse_name: string | null;
-  fixed_asset_id: number | null; fixed_code: string | null;
+  fixed_asset_id: number | null; fixed_code: string | null; created_at: string;
 }
 export interface EventRow {
   id: string; kind?: string; status?: TicketStatus; detail: string; actor_name: string; created_at: string; area_name?: string;
 }
 export interface Loan {
   id: number; asset_id: number; asset_tag: string; asset_name: string; area_id: number; area_name: string;
-  borrower: string; due_on: string; checked_out_at: string; returned_at: string | null; note: string | null; return_note: string | null;
+  borrower: string; issued_by_name: string | null;
+  due_on: string; checked_out_at: string; returned_at: string | null; note: string | null; return_note: string | null;
 }
 export interface Ticket {
   id: number; title: string; description: string; area_id: number; area_name: string; asset_id: number | null;
-  asset_tag: string | null; kind: 'support' | 'repair'; priority: 'low' | 'normal' | 'high' | 'urgent';
+  asset_tag: string | null; kind: TicketKind; priority: 'low' | 'normal' | 'high' | 'urgent';
+  reported_impact: 'low' | 'medium' | 'high' | null;
   status: TicketStatus; created_at: string; creator_name: string; resolved_at: string | null; resolution: string | null;
   category: string; source: 'staff' | 'portal'; assigned_to: number | null; assignee_name: string | null;
   first_response_at: string | null; response_due_at: string; resolution_due_at: string; closed_at: string | null;
+  estimated_resolution_on: string | null;
+}
+export type TicketSummary = Pick<Ticket, 'id' | 'status' | 'category' | 'priority' | 'created_at' | 'estimated_resolution_on'> &
+  { title: string | null };
+export type PortalTicket = TicketSummary & { kind: TicketKind; owned: boolean; description: string | null; assignee_name: string | null };
+export interface TicketNotification extends Pick<TicketSummary, 'status' | 'title' | 'category' | 'priority' | 'estimated_resolution_on'> {
+  id: string; ticket_id: number; created_at: string; ticket_created_at: string;
+  kind: 'ticket' | 'message' | 'status' | 'assignment'; event_status: TicketStatus | null;
+  assignee_name: string | null; read: boolean; can_open: boolean;
 }
 export interface ThreadMessage {
   id: string; ticket_id: number; author_id: number; author_name: string; author_role: Role;
@@ -39,6 +57,7 @@ export interface SupplyChoice extends Choice { unit: string; minimum: number | n
 export interface Stock {
   warehouse_id: number; supply_id: number; quantity: number; minimum: number;
   sku: string; name: string; unit: string; warehouse_name: string; area_name: string; area_id: number;
+  last_movement_at: string | null;
 }
 export interface Movement {
   id: string; warehouse_id: number; supply_id: number; delta: number; balance: number; reason: string;
@@ -58,11 +77,12 @@ export interface Report extends PageInfo { columns: string[]; rows: (string | nu
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
-export async function api<T>(path: string, options: { method?: 'POST' | 'PATCH'; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  const multipart = options.body instanceof FormData ? options.body : null;
   const response = await fetch('/api' + path, {
     method: options.method ?? 'GET',
-    headers: options.method ? { 'Content-Type': 'application/json' } : undefined,
-    body: options.method ? JSON.stringify(options.body ?? {}) : undefined,
+    headers: multipart ? { 'X-Ticket-Upload': '1' } : options.method ? { 'Content-Type': 'application/json' } : undefined,
+    body: multipart ?? (options.method ? JSON.stringify(options.body ?? {}) : undefined),
     signal: options.signal,
   });
   if (response.status === 204) return undefined as T;
@@ -124,10 +144,12 @@ export function queryPath(path: string, params: Params) {
 
 export function usePage<T extends PageInfo>(path: string, params: Params, version = 0) {
   const q = useSearchQuery(String(params.q ?? ''));
-  const key = queryPath(path, { ...params, q: String(params.q ?? '').trim() });
+  const [pageSize, setPageSize] = useState(10);
+  const key = queryPath(path, { ...params, q: String(params.q ?? '').trim(), pageSize });
   const [selection, setSelection] = useState({ key, page: 1 });
   if (selection.key !== key) setSelection({ key, page: 1 });
   const page = selection.key === key ? selection.page : 1;
-  const load = useData<T>(q === null ? null : queryPath(path, { ...params, q, page }), version);
-  return { load, setPage: (next: number) => setSelection({ key, page: next }) };
+  const load = useData<T>(q === null ? null : queryPath(path, { ...params, q, page, pageSize }), version);
+  const setPage = (next: number) => setSelection({ key, page: next });
+  return { load, setPage, pagination: { onPage: setPage, onPageSize: setPageSize } };
 }

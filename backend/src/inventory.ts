@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { CurrentUser, Roles, User } from './auth';
 import { Database } from './database';
-import { areaQuery, getPage, normalizeSearch, OPTION_LIMIT, pageNumber, queryId, searchQuery, searchSql } from './listing';
+import { areaQuery, dateFields, dateRange, dateSql, getPage, normalizeSearch, OPTION_LIMIT, pageFields, queryId, searchQuery, searchSql } from './listing';
 import { code, date, found, id, localDate, parse, text } from './validation';
 
 const assetSchema = z.strictObject({
@@ -15,7 +15,9 @@ const assetSchema = z.strictObject({
 type AssetInput = z.infer<typeof assetSchema>;
 type Asset = AssetInput & { id: number; status: 'available' | 'loaned' | 'maintenance' | 'retired' };
 
-const loanSchema = z.strictObject({ asset_id: id, borrower: text(140), due_on: date, note: text(1000).nullable() });
+const loanSchema = z.strictObject({
+  asset_id: id, area_id: id, borrower_id: id, issued_by_id: id, due_on: date, note: text(1000).nullable(),
+});
 const returnSchema = z.strictObject({ note: text(1000).nullable() });
 const retireSchema = z.strictObject({ reason: text(1000) });
 
@@ -50,9 +52,9 @@ export class AssetsController {
 
   @Get()
   list(@Query() query: unknown) {
-    const { area, warehouse, stored, status, page, q } = parse(areaQuery.extend({
+    const { area, warehouse, stored, status, page, pageSize, q, ...range } = parse(areaQuery.extend({
       warehouse: queryId, stored: z.literal('true').optional(),
-      status: z.enum(['available','loaned','maintenance','retired']).optional(),
+      status: z.enum(['available','loaned','maintenance','retired']).optional(), ...dateFields,
     }), query);
     return getPage(this.db, `SELECT a.id, a.tag, a.name, a.category, a.serial, a.status, a.area_id, a.warehouse_id,
       a.fixed_asset_id, a.created_at, d.name AS area_name, w.name AS warehouse_name, f.code AS fixed_code
@@ -60,8 +62,8 @@ export class AssetsController {
       LEFT JOIN warehouses w ON w.id = a.warehouse_id LEFT JOIN fixed_assets f ON f.id = a.fixed_asset_id
       WHERE ($1::int IS NULL OR a.area_id=$1) AND ($2::int IS NULL OR a.warehouse_id=$2)
         AND (NOT $3::boolean OR a.warehouse_id IS NOT NULL) AND ($4::text IS NULL OR a.status=$4)
-        AND ${searchSql(5,'a.tag','a.name','a.serial','a.category','f.code')}`,
-      'a.created_at DESC,a.id DESC', [area ?? null,warehouse ?? null,!!stored,status ?? null,normalizeSearch(q)], page);
+        AND ${searchSql(5,'a.tag','a.name','a.serial','a.category','f.code')} AND ${dateSql('a.created_at',6)}`,
+      'a.created_at DESC,a.id DESC', [area ?? null,warehouse ?? null,!!stored,status ?? null,normalizeSearch(q),...dateRange(range)], { page, pageSize });
   }
 
   @Get('options')
@@ -71,25 +73,23 @@ export class AssetsController {
     }), query);
     return this.db.rows(`SELECT a.id, a.tag || ' · ' || a.name AS label, d.name AS description
       FROM assets a JOIN areas d ON d.id=a.area_id
-      WHERE ($1::int IS NULL OR a.area_id=$1 OR ($2='cost' AND EXISTS (
-        SELECT 1 FROM tickets t WHERE t.asset_id=a.id AND t.area_id=$1
-      ))) AND ($2::text <> 'ticket' OR a.status <> 'retired')
+      WHERE ($1::int IS NULL OR a.area_id=$1) AND ($2::text <> 'ticket' OR a.status <> 'retired')
         AND ($2 <> 'loan' OR a.status='available')
         AND ${searchSql(3,'a.tag','a.name','a.serial')}
       ORDER BY a.tag,a.id LIMIT ${OPTION_LIMIT}`, [area ?? null,purpose,normalizeSearch(q)]);
   }
 
   @Get(':id/history')
-  async history(@Param('id', ParseIntPipe) assetId: number, @Query('page') requested: unknown) {
-    const page = parse(pageNumber, requested);
+  async history(@Param('id', ParseIntPipe) assetId: number, @Query() requested: unknown) {
+    const { page, pageSize, ...range } = parse(z.strictObject({ ...pageFields, ...dateFields }), requested);
     found((await this.db.rows('SELECT id FROM assets WHERE id=$1', [assetId]))[0], 'El equipo');
-    return getPage(this.db, `SELECT h.id,h.kind,h.detail,h.created_at,u.name AS actor_name,a.name AS area_name
-      FROM asset_history h JOIN users u ON u.id=h.actor_id JOIN areas a ON a.id=h.area_id
-      WHERE h.asset_id=$1`, 'h.created_at DESC,h.id DESC', [assetId], page);
+    return getPage(this.db, `SELECT h.id,h.kind,h.detail,h.created_at,coalesce(u.name,'Usuario eliminado') AS actor_name,a.name AS area_name
+      FROM asset_history h LEFT JOIN users u ON u.id=h.actor_id JOIN areas a ON a.id=h.area_id
+      WHERE h.asset_id=$1 AND ${dateSql('h.created_at',2)}`, 'h.created_at DESC,h.id DESC', [assetId,...dateRange(range)], { page, pageSize });
   }
 
   @Post()
-  @Roles('admin', 'operator')
+  @Roles('admin')
   create(@Body() body: unknown, @CurrentUser() user: User) {
     const input = parse(assetSchema, body);
     return this.db.transaction(async client => {
@@ -102,7 +102,7 @@ export class AssetsController {
   }
 
   @Patch(':id')
-  @Roles('admin', 'operator')
+  @Roles('admin')
   update(@Param('id', ParseIntPipe) assetId: number, @Body() body: unknown, @CurrentUser() user: User) {
     const input = parse(assetSchema, body);
     return this.db.transaction(async client => {
@@ -141,39 +141,68 @@ export class AssetsController {
 export class LoansController {
   constructor(private readonly db: Database) {}
 
+  @Get('people')
+  people(@Query() query: unknown) {
+    const { area, q } = parse(z.strictObject({ area: queryId, q: searchQuery }),query);
+    return this.db.rows(`SELECT u.id,u.name AS label,u.email AS description FROM users u JOIN areas a ON a.id=u.area_id
+      WHERE CASE WHEN $1::int IS NULL THEN a.is_tic AND u.role='admin' ELSE u.area_id=$1 END
+        AND ${searchSql(2,'u.name','u.email')} ORDER BY u.name,u.id LIMIT ${OPTION_LIMIT}`, [area ?? null,normalizeSearch(q)]);
+  }
+
+  @Get('due-today')
+  async dueToday() {
+    const date = localDate();
+    const rows = await this.db.rows<{ id: number; asset_name: string; asset_tag: string; borrower: string; total: number }>(
+      `SELECT l.id,a.name AS asset_name,a.tag AS asset_tag,l.borrower,count(*) OVER ()::int AS total
+       FROM loans l JOIN assets a ON a.id=l.asset_id
+       WHERE l.due_on=$1::date AND l.returned_at IS NULL ORDER BY l.id LIMIT 5`, [date]);
+    const total = rows[0]?.total ?? 0;
+    return { date, total, items: rows.map(({ total: _total, ...loan }) => loan) };
+  }
+
   @Get()
   list(@Query() query: unknown) {
-    const { area, status, page, q } = parse(areaQuery.extend({
-      status: z.enum(['active','overdue','returned_loan']).optional(),
+    const { area, status, page, pageSize, q, ...range } = parse(areaQuery.extend({
+      status: z.enum(['active','due_today','overdue','returned_loan']).optional(), ...dateFields,
     }), query);
-    return getPage(this.db, `SELECT l.id,l.asset_id,l.area_id,l.borrower,l.note,l.due_on::text,l.checked_out_at,
+    return getPage(this.db, `SELECT l.id,l.asset_id,l.area_id,l.borrower,l.issued_by_name,l.note,l.due_on::text,l.checked_out_at,
       l.returned_at,l.return_note,a.tag AS asset_tag,a.name AS asset_name,d.name AS area_name
       FROM loans l JOIN assets a ON a.id=l.asset_id JOIN areas d ON d.id=l.area_id
       WHERE ($1::int IS NULL OR l.area_id=$1) AND ($2::text IS NULL OR $2=CASE
-        WHEN l.returned_at IS NOT NULL THEN 'returned_loan' WHEN l.due_on<$3::date THEN 'overdue' ELSE 'active' END)
-        AND ${searchSql(4,'l.borrower','a.name','a.tag')}`,
-      'l.checked_out_at DESC,l.id DESC', [area ?? null,status ?? null,localDate(),normalizeSearch(q)], page);
+        WHEN l.returned_at IS NOT NULL THEN 'returned_loan' WHEN l.due_on<$3::date THEN 'overdue' ELSE 'active' END
+        OR ($2='due_today' AND l.due_on=$3::date AND l.returned_at IS NULL))
+        AND ${searchSql(4,'l.borrower','l.issued_by_name','d.name','a.name','a.tag')} AND ${dateSql('l.checked_out_at',5)}`,
+      'l.checked_out_at DESC,l.id DESC', [area ?? null,status ?? null,localDate(),normalizeSearch(q),...dateRange(range)], { page, pageSize });
   }
 
   @Post()
-  @Roles('admin', 'operator')
+  @Roles('admin')
   create(@Body() body: unknown, @CurrentUser() user: User) {
-    const { asset_id, borrower, due_on, note } = parse(loanSchema, body);
+    const { asset_id, area_id, borrower_id, issued_by_id, due_on, note } = parse(loanSchema, body);
     if (due_on < localDate()) throw new BadRequestException('Selecciona una fecha de devolución actual o futura.');
     return this.db.transaction(async client => {
       const asset = await lockAsset(client, asset_id);
       if (asset.status !== 'available') throw new ConflictException('El equipo no está disponible.');
-      const { rows: [loan] } = await client.query(`INSERT INTO loans (asset_id,area_id,borrower,due_on,note)
-        VALUES ($1,$2,$3,$4,$5) RETURNING id`, [asset.id, asset.area_id, borrower, due_on, note]);
+      const { rows: people } = await client.query<Pick<User,'id' | 'name' | 'role' | 'area_id'> & { is_tic: boolean; area_name: string }>(
+        `SELECT u.id,u.name,u.role,u.area_id,a.is_tic,a.name AS area_name
+         FROM users u JOIN areas a ON a.id=u.area_id
+         WHERE u.id IN ($1,$2) ORDER BY u.id FOR SHARE OF u`, [borrower_id,issued_by_id]);
+      const borrower = people.find(person => person.id === borrower_id && person.area_id === area_id);
+      if (!borrower) throw new BadRequestException('Selecciona un responsable que pertenezca al área receptora.');
+      const issuer = people.find(person => person.id === issued_by_id && person.role === 'admin' && person.is_tic);
+      if (!issuer) throw new BadRequestException('Selecciona a un administrador de TIC como responsable de la entrega.');
+      const { rows: [loan] } = await client.query(`INSERT INTO loans(asset_id,area_id,borrower,borrower_id,issued_by_id,issued_by_name,due_on,note)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [asset.id,area_id,borrower.name,borrower.id,issuer.id,issuer.name,due_on,note]);
       await client.query("UPDATE assets SET status='loaned' WHERE id=$1", [asset.id]);
-      const detail = `Préstamo a ${borrower}. Fecha prevista de devolución: ${due_on}.`;
+      const detail = `Préstamo a ${borrower.name} · ${borrower.area_name}. Entregado por ${issuer.name}. Vence el ${due_on}.`;
       await addAssetHistory(client, asset, user.id, 'loaned', detail);
       return loan;
     });
   }
 
   @Post(':id/return')
-  @Roles('admin', 'operator')
+  @Roles('admin')
   returnLoan(@Param('id', ParseIntPipe) loanId: number, @Body() body: unknown, @CurrentUser() user: User) {
     const { note } = parse(returnSchema, body);
     return this.db.transaction(async client => {

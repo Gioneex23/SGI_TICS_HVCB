@@ -6,11 +6,12 @@ export interface Workspace {
   area: string;
   selectedArea: Choice | null;
   version: number;
+  notifications: { revision: number; refresh: () => void };
   saved: (message: string) => void;
 }
 export const WorkspaceContext = createContext<Workspace | null>(null);
 export function useWorkspace() {
   const context = useContext(WorkspaceContext);
   if (!context) throw new Error('No hay sesión de trabajo.');
-  return { ...context, canWrite: ['admin','operator'].includes(context.user.role), admin: context.user.role === 'admin' };
+  return { ...context, canWrite: context.user.role === 'admin' };
 }

@@ -1,63 +1,85 @@
 import { useState } from 'react';
-import { api, Page, Ticket, usePage } from './api';
+import { Page, PortalTicket, usePage } from './api';
 import { useWorkspace } from './context';
-import { dateTime, labels } from './format';
-import { RemotePicker } from './picker';
-import { CategoryField, TicketDetail, ticketStates } from './ticket-detail';
-import { Await, Badge, Cell, Field, Filter, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
-
-function Severity({ label, name }: { label: string; name: string }) {
-  return <Field label={label}><select name={name} defaultValue="medium">
-    <option value="low">Bajo</option><option value="medium">Medio</option><option value="high">Alto</option>
-  </select></Field>;
-}
+import { dateOnly, impactLabels, labels, ticketType } from './format';
+import { CategoryField, LimitedTicketDetail, TicketDetail, ticketStates } from './ticket-detail';
+import { RequestType, requestTypes, submitTicket, TicketImageField, TicketTypeField } from './ticket-create-fields';
+import { Await, Badge, DateFilters, Empty, Field, Filter, Form, input, Modal, NewButton, Pagination, SearchBox } from './ui';
 
 function RequestEditor({ close }: { close: () => void }) {
-  const { selectedArea, saved } = useWorkspace();
-  const [area, setArea] = useState(selectedArea);
-  return <Modal title="Nueva solicitud de soporte" close={close}>
-    <Form close={close} disabled={!area} submitLabel="Enviar solicitud"
+  const { saved } = useWorkspace();
+  const [kind, setKind] = useState<RequestType>('support');
+  return <Modal title="Nueva solicitud a TIC" close={close}>
+    <Form close={close} submitLabel="Enviar solicitud"
       done={() => { close(); saved('Solicitud registrada.'); }}
-      submit={data => api('/portal/tickets', { method: 'POST', body: {
-        area_id: area?.id, title: input(data,'title'), description: input(data,'description'),
-        category: input(data,'category'), impact: input(data,'impact'), urgency: input(data,'urgency'),
-      } })}>
+      submit={data => submitTicket('/portal/tickets', {
+        title: input(data,'title'), description: input(data,'description'), kind,
+        category: input(data,'category'), impact: input(data,'impact'),
+      }, data)}>
+      <TicketTypeField value={kind} onChange={setKind} />
       <Field label="Asunto"><input name="title" maxLength={160} required /></Field>
-      <Field label="Descripción del problema"><textarea name="description" maxLength={2000} required /></Field>
-      <RemotePicker label="Área" path="/areas/options" value={area} onChange={setArea} />
+      <Field label="Descripción"><textarea name="description" maxLength={2000} required
+        placeholder={kind === 'supply' ? 'Indica el consumible, el equipo y si necesitas un cambio o una recarga.' : undefined} /></Field>
       <CategoryField />
-      <div className="field-grid">
-        <Severity label="Impacto sobre el servicio" name="impact" />
-        <Severity label="Urgencia de atención" name="urgency" />
-      </div>
+      <Field label="Impacto sobre el servicio"><select name="impact" defaultValue="" required aria-describedby="impact-help">
+        <option value="" disabled>Selecciona el impacto</option>
+        {Object.entries(impactLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></Field>
+      <p className="form-note" id="impact-help">TIC usará este dato como referencia al clasificar la solicitud.</p>
+      <TicketImageField />
     </Form>
   </Modal>;
 }
 
 export function PortalPage() {
-  const { area, version } = useWorkspace();
+  const { user, version } = useWorkspace();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [active, setActive] = useState<'new' | Ticket>();
+  const [kind, setKind] = useState('');
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const [active, setActive] = useState<'new' | { ticket: PortalTicket; tab: 'overview' | 'chat' }>();
   const close = () => setActive(undefined);
-  const { load, setPage } = usePage<Page<Ticket>>('/portal/tickets', { area, status, q: search }, version);
+  const { load, pagination } = usePage<Page<PortalTicket>>('/portal/tickets', { status, kind, q: search, ...dates }, version);
+  if (user.area_id === null) return <section className="card">
+    <Empty label="Pide a TIC que asigne un área a tu cuenta para consultar o enviar solicitudes." />
+  </section>;
   return <>
     <section className="card">
       <div className="toolbar">
-        <SearchBox placeholder="Buscar por asunto o número" value={search} onChange={setSearch} />
+        <SearchBox placeholder="Buscar por número o asunto propio" value={search} onChange={setSearch} />
+        <Filter label="Tipo de solicitud" value={kind} onChange={setKind}>
+          <option value="">Todos los tipos</option>{Object.entries(requestTypes).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+        </Filter>
         <Filter label="Estado de la solicitud" value={status} onChange={setStatus}>
-          <option value="">Todos los estados</option>{ticketStates.map(key => <option key={key} value={key}>{labels[key]}</option>)}
+          <option value="">Solicitudes activas</option>{ticketStates.filter(key => key !== 'closed')
+            .map(key => <option key={key} value={key}>{labels[key]}</option>)}
         </Filter>
         <NewButton onClick={() => setActive('new')}>Nueva solicitud</NewButton>
       </div>
-      <Await load={load}>{data => <PagedTable data={data} onPage={setPage} rowKey={row => row.id} columns={[
-        { header: 'Solicitud', cell: row => <Cell primary={row.title} secondary={'#' + row.id + ' · ' + row.area_name} /> },
-        { header: 'Estado', cell: row => <Badge value={row.status} /> },
-        { header: 'Fecha', cell: row => dateTime(row.created_at) },
-        { header: 'Acciones', cell: row => <button className="button small" onClick={() => setActive(row)}>Abrir solicitud</button> },
-      ]} />}</Await>
+      <div className="filter-row"><DateFilters label="Fecha de creación" value={dates} onChange={setDates} /></div>
+      <Await load={load}>{data => <>
+        {data.items.length ? <ul className="ticket-grid">{data.items.map(ticket => <li key={ticket.id} className="ticket-card">
+          <div className="ticket-card-meta"><span>#{ticket.id} · {ticketType(ticket.kind)} · {labels[ticket.category]}</span><Badge value={ticket.status} /></div>
+          <h2>{ticket.title ?? 'Solicitud del área'}</h2>
+          {ticket.owned && <>
+            <p className="multiline">{ticket.description}</p>
+            <p><strong>Responsable</strong> · {ticket.assignee_name ?? 'Por asignar'}</p>
+          </>}
+          {ticket.estimated_resolution_on && <p>Solución prevista {dateOnly(ticket.estimated_resolution_on)}</p>}
+          {ticket.status === 'resolved' && <p>Pendiente de cierre por TIC</p>}
+          <div className="ticket-actions">
+            <button className="button small" onClick={() => setActive({ ticket, tab: 'overview' })}>
+              {ticket.owned ? 'Abrir solicitud' : 'Ver estado'}
+            </button>
+            {ticket.owned && <button className="button small" onClick={() => setActive({ ticket, tab: 'chat' })}>Conversación</button>}
+          </div>
+        </li>)}</ul> : <Empty label="No hay solicitudes activas para esta búsqueda." />}
+        <Pagination data={data} {...pagination} />
+      </>}</Await>
     </section>
     {active === 'new' && <RequestEditor close={close} />}
-    {active && active !== 'new' && <TicketDetail portal ticket={active} close={close} />}
+    {active && active !== 'new' && (active.ticket.owned
+      ? <TicketDetail portal ticket={{ ...active.ticket, title: active.ticket.title ?? 'Solicitud' }} initialTab={active.tab} close={close} />
+      : <LimitedTicketDetail ticket={active.ticket} close={close} />)}
   </>;
 }

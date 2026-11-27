@@ -1,15 +1,20 @@
+import type { TicketKind } from './api';
+
+export const impactLabels = { low: 'Bajo', medium: 'Medio', high: 'Alto' };
+export const ticketType = (kind: TicketKind) => kind === 'supply' ? 'Suministros' : 'Soporte';
+
 export const labels: Record<string, string> = {
   available: 'Disponible', loaned: 'Prestado', maintenance: 'En reparación', retired: 'De baja',
   open: 'Nuevo', in_progress: 'En curso', waiting_user: 'Pendiente del solicitante',
-  waiting_external: 'En espera externa', resolved: 'Resuelto', closed: 'Cerrado', support: 'Soporte', repair: 'Reparación',
+  waiting_external: 'En espera externa', resolved: 'Resuelto', closed: 'Cerrado', support: 'Soporte', supply: 'Suministros', repair: 'Reparación',
   replacement: 'Cambio', other: 'Otro', low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente',
-  admin: 'Administración', operator: 'Operación', viewer: 'Consulta', requester: 'Solicitante',
+  admin: 'Administración', consultation: 'Consulta',
   general: 'General', network: 'Red y conectividad', software: 'Software', access: 'Accesos',
   staff: 'Registro TIC', portal: 'Portal de solicitudes',
   registered: 'Registro', updated: 'Actualización', transferred: 'Traslado', returned: 'Devolución',
   ticket_created: 'Ticket creado', repair_started: 'Reparación iniciada', repair_completed: 'Reparación terminada',
   cost_recorded: 'Costo registrado', equipment: 'Equipos', supplies: 'Suministros',
-  csv: 'Archivo CSV', manual: 'Registro manual', overdue: 'Vencido', active: 'Activo',
+  csv: 'Archivo CSV', manual: 'Registro manual', overdue: 'Vencido', active: 'Activo', due_today: 'Vence hoy',
   returned_loan: 'Devuelto', low_stock: 'Stock bajo', sufficient: 'En stock',
 };
 

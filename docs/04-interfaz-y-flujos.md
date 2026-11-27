@@ -25,13 +25,13 @@
 
 ## Antes de operar
 
-En **Configuración**, crea las áreas y bodegas que corresponden al piloto. Usa el perfil de operación para registrar movimientos y el perfil de consulta para revisar datos. El selector superior permite cambiar de área o consultar el conjunto.
+En **Configuración**, crea las áreas y bodegas que corresponden al piloto. Administración registra movimientos y puede cambiar de área o consultar el conjunto con el selector superior. Consulta usa **Mis solicitudes** y **Notificaciones** desde su área asignada.
 
 ## Préstamo y devolución
 
 ```mermaid
 flowchart LR
-  A["Equipo disponible"] --> B["Registrar responsable y fecha de devolución"]
+  A["Equipo disponible"] --> B["Registrar área, quién recibe y quién entrega"]
   B --> C["Equipo prestado"]
   C --> D["Registrar devolución"]
   D --> A
@@ -71,4 +71,4 @@ Después elige el código patrimonial al registrar o editar un equipo. Cada acti
 
 ## Reportes
 
-Escoge un reporte y un área. Para reportes históricos puedes aplicar un rango de fechas. Descarga el CSV para abrirlo en una hoja de cálculo. Inventario y existencias reflejan el estado actual. Los períodos de préstamos y tickets se aplican según su fecha de salida o creación.
+Escoge el tipo de reporte y, en el mismo panel, selecciona un área o deja **Todas las áreas**. La selección se mantiene al cambiar de tipo. La vista previa y el CSV aplican el mismo filtro. Inventario y existencias reflejan el estado actual. Los períodos de préstamos y tickets se aplican según su fecha de salida o creación.

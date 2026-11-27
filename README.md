@@ -5,14 +5,14 @@ Aplicación web en español para administrar equipos, préstamos, soporte técni
 | Módulo | Operación |
 | --- | --- |
 | Inventario | Alta, edición, traslados, bajas e historial de equipos, con vínculo patrimonial por código. |
-| Préstamos | Registro de entrega y devolución, fecha de vencimiento y seguimiento. |
-| Soporte | Tickets generales y de reparación con prioridad, estados, solución e historial. |
+| Préstamos | Área receptora, responsable que recibe, responsable TIC que entrega y seguimiento de devoluciones. |
+| Soporte | Tickets de Soporte y Suministros, con imagen opcional, conversación e historial. |
 | Panel | Indicadores de inventario, equipos en reparación, tickets, alertas de stock y gasto mensual. |
 | Costos | Registro de reparaciones, cambios y otros gastos en USD por equipo y ticket opcional. |
 | Bodegas | Ubicación de equipos y control de suministros con mínimos, entradas, salidas e historial. |
 | Activos Fijos | Catálogo manual o importado por CSV, con vínculo individual al equipo TIC. |
-| Reportes | Siete informes con vista previa y descarga CSV. |
-| Administración | Áreas, bodegas y usuarios con perfiles de administración, operación y consulta. |
+| Reportes | Siete informes con filtro por área, vista previa y descarga CSV. |
+| Administración | Áreas, bodegas y usuarios identificados por cédula, con perfiles de Administración y Consulta. |
 
 ## Ejecutar en local
 
@@ -23,7 +23,7 @@ npm ci
 npm run dev
 ```
 
-En el primer arranque con Docker se crea `.env` a partir del ejemplo, con contraseñas locales generadas y datos ficticios. Abre [la aplicación local](http://localhost:5173) e inicia sesión con `ADMIN_EMAIL` y `ADMIN_PASSWORD` del archivo `.env`. Si ese archivo ya existe, el arranque conserva sus valores.
+En el primer arranque con Docker se crea `.env` con la configuración y la contraseña de PostgreSQL. Si la base está recién instalada, ejecuta `npm run db:admin` en otra terminal y escribe el nombre, correo, cédula y contraseña de tu primer administrador. Inicia sesión con esa cuenta para dar de alta a los demás usuarios en **Configuración → Usuarios**. [Abrir la aplicación local](http://localhost:5173)
 
 ### Iniciar cada capa por separado
 
@@ -35,7 +35,7 @@ Ejecuta estos comandos desde la raíz. Deja el backend y el frontend en dos term
 | `backend/` | `npm run dev:backend` inicia NestJS tras preparar la base. | [API y comprobación de salud](http://127.0.0.1:3000/api/health) |
 | `frontend/` | `npm run dev:frontend` inicia React con Vite. | [Aplicación web](http://localhost:5173) |
 
-Al cerrar los procesos web, la base permanece activa. `npm run db:down` detiene la base gestionada sin borrar sus datos. Si quieres recargar los ejemplos, activa `DEMO_DATA=true` en `.env` y ejecuta `npm run db:seed`. Se conservan los registros existentes.
+Al cerrar los procesos web, la base permanece activa. `npm run db:down` detiene la base gestionada sin borrar sus datos. Los escenarios ficticios se cargan de forma explícita con `npm run db:seed` y `DEMO_DATA=true`. El valor predeterminado es `false`.
 
 Con un PostgreSQL inicializado que se administrará mediante `pg_ctl`, configura `DB_PROVIDER=native`, `PG_CTL_PATH`, `PG_DATA_DIR` y `DATABASE_URL` en `.env`. Si usas un servidor que administras por separado, configura `DB_PROVIDER=external` y `DATABASE_URL`. Consulta [la guía de las tres capas](docs/06-arranque-por-capas.md).
 
@@ -51,5 +51,14 @@ Para probar los compilados, ejecuta `npm run build`, luego `npm start` para Nest
 6. [Arranque conjunto y por capas](docs/06-arranque-por-capas.md)
 7. [Paginación y carga por sección](docs/07-paginacion-y-carga.md)
 8. [Portal de solicitudes, flujo de tickets y conexión a pgAdmin](docs/08-portal-y-flujo-de-tickets.md)
+9. [Experiencia de tickets, filtros por fecha y notificaciones](docs/09-ux-tickets-y-notificaciones.md)
+10. [Ajustes de notificaciones, tablas y bodega](docs/10-ajustes-de-notificaciones-y-bodega.md)
+11. [Sesiones, cierre de tickets y paginación](docs/11-sesiones-y-cierre-de-tickets.md)
+12. [Impacto reportado y limpieza de notificaciones](docs/12-impacto-y-limpieza-de-notificaciones.md)
+13. [Edición en Configuración, paginación y avisos de asignación](docs/13-configuracion-paginacion-y-asignaciones.md)
+14. [Eliminación confirmada y administración manual de cuentas](docs/14-eliminacion-y-cuentas-manuales.md)
+15. [Perfiles de acceso y cédula](docs/15-perfiles-y-cedula.md)
+16. [Solicitudes de suministros, imágenes y avisos de préstamos](docs/16-suministros-imagenes-y-prestamos.md)
+17. [Responsables de préstamos y reportes por área](docs/17-prestamos-y-reportes-por-area.md)
 
-El intercambio con Activos Fijos funciona mediante CSV. Para conectarlo directamente al sistema institucional se necesita su formato o documentación de API y una cuenta de integración autorizada. Las áreas permiten ampliar el inventario, las bodegas y los reportes. Los permisos actuales son por perfil y abarcan todas las áreas.
+El intercambio con Activos Fijos funciona mediante CSV. Para conectarlo directamente al sistema institucional se necesita su formato o documentación de API y una cuenta de integración autorizada. Administración opera en todas las áreas. El portal de Consulta usa el área asignada a cada cuenta.

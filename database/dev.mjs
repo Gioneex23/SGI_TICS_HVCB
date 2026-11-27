@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { access, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -24,16 +24,28 @@ async function prepareEnv() {
     await access(envFile);
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    const dbPassword = randomBytes(24).toString('hex');
-    const adminPassword = randomBytes(24).toString('hex');
-    const template = await readFile(join(repoRoot, '.env.example'), 'utf8');
-    const config = template.replaceAll('hospital-local', dbPassword)
-      .replace(/^ADMIN_PASSWORD=/m, 'ADMIN_PASSWORD=' + adminPassword)
-      .replace(/^DEMO_ACCOUNT_PASSWORD=/m, 'DEMO_ACCOUNT_PASSWORD=' + randomBytes(18).toString('hex'))
-      .replace(/^DEMO_DATA=false/m, 'DEMO_DATA=true');
+    const createPassword = () => randomBytes(24).toString('hex');
+    const dbUser = 'hospital';
+    const dbPassword = createPassword();
+    const dbName = 'hospital_inventory';
+    const dbPort = 5432;
+    const settings = {
+      DATABASE_URL: `postgres://${dbUser}:${dbPassword}@127.0.0.1:${dbPort}/${dbName}`,
+      POSTGRES_USER: dbUser,
+      POSTGRES_PASSWORD: dbPassword,
+      POSTGRES_DB: dbName,
+      POSTGRES_PORT: dbPort,
+      DB_PROVIDER: 'docker',
+      HOST: '127.0.0.1',
+      PORT: 3000,
+      WEB_PORT: 5173,
+      COOKIE_SECURE: false,
+      DEMO_DATA: false,
+    };
+    const config = Object.entries(settings).map(([name, value]) => `${name}=${value}\n`).join('');
     try {
       await writeFile(envFile, config, { flag: 'wx', mode: 0o600 });
-      console.log('Configuración local creada en .env. Consulta ADMIN_EMAIL y ADMIN_PASSWORD para entrar.');
+      console.log('Configuración local creada en .env. Crea la primera cuenta con npm run db:admin.');
     } catch (writeError) {
       if (writeError.code !== 'EEXIST') throw writeError;
     }
@@ -95,7 +107,7 @@ async function main() {
   } finally {
     await client.end();
   }
-  for (const step of ['migrate', 'seed']) run(process.execPath, [databaseScript, step]);
+  for (const step of ['migrate', 'seed-on-start']) run(process.execPath, [databaseScript, step]);
   console.log(`PostgreSQL listo en ${connection.hostname}:${connection.port || '5432'}.`);
 }
 

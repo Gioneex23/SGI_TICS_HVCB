@@ -4,22 +4,25 @@ import { useState } from 'react';
 import { api, FixedAsset, Page, usePage } from './api';
 import { useWorkspace } from './context';
 import { dateTime } from './format';
-import { Await, Badge, Cell, Field, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
+import { Await, Badge, Cell, DateFilters, Field, Form, input, Modal, NewButton, PagedTable, SearchBox } from './ui';
 
 export function FixedAssetsPage() {
-  const { version, canWrite, admin, saved } = useWorkspace();
+  const { version, canWrite, saved } = useWorkspace();
   const [search, setSearch] = useState('');
-  const { load, setPage } = usePage<Page<FixedAsset>>('/fixed-assets', { q: search }, version);
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const { load, pagination } = usePage<Page<FixedAsset>>('/fixed-assets', { q: search, ...dates }, version);
   const [action, setAction] = useState<'new' | 'import'>();
   const close = () => setAction(undefined);
   return <>
     <section className="card"><div className="toolbar">
       <SearchBox placeholder="Buscar código patrimonial o equipo" value={search} onChange={setSearch} />
       <div className="toolbar-buttons">
-        {admin && <button className="button" onClick={() => setAction('import')}><Upload size={16} />Importar CSV</button>}
+        {canWrite && <button className="button" onClick={() => setAction('import')}><Upload size={16} />Importar CSV</button>}
         {canWrite && <NewButton onClick={() => setAction('new')}>Registrar activo fijo</NewButton>}
       </div>
-    </div><Await load={load}>{data => <PagedTable data={data} onPage={setPage}
+    </div>
+    <div className="filter-row"><DateFilters label="Fecha de actualización" value={dates} onChange={setDates} /></div>
+    <Await load={load}>{data => <PagedTable data={data} {...pagination}
       rowKey={row => row.id} columns={[
         { header: 'Activo fijo', cell: row => <Cell primary={row.name} secondary={row.code} /> },
         { header: 'Equipo vinculado', cell: row => row.equipment_tag ?? 'Sin vínculo' },

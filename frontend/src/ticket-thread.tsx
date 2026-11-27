@@ -1,27 +1,35 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { io, type Socket } from 'socket.io-client';
-import { errorText, Page, ThreadMessage, usePage } from './api';
+import { errorText, ThreadMessage, useData } from './api';
 import { useWorkspace } from './context';
 import { dateTime } from './format';
-import { Await, Empty, Field, Message, Pagination } from './ui';
+import { Await, Empty, Field, Message } from './ui';
 
 interface Acknowledgement { ok: boolean; error?: string; message?: ThreadMessage }
 
 export function TicketThread({ ticketId, readOnly, onResumed }: {
   ticketId: number; readOnly: boolean; onResumed: () => void;
 }) {
-  const { user } = useWorkspace();
+  const { user, notifications } = useWorkspace();
   const socket = useRef<Socket | null>(null);
   const outgoing = useRef<{ body: string; clientId: string } | null>(null);
   const busy = useRef(false);
+  const messageList = useRef<HTMLOListElement>(null);
+  const followMessages = useRef(true);
   const [message, setMessage] = useState('');
   const [online, setOnline] = useState(false);
   const [sending, setSending] = useState(false);
   const [connectionError, setConnectionError] = useState('');
   const [sendError, setSendError] = useState('');
   const [version, setVersion] = useState(0);
-  const list = usePage<Page<ThreadMessage>>(`/ticket-messages/${ticketId}`, {}, version);
+  const [live, setLive] = useState<Record<string, ThreadMessage>>({});
+  const load = useData<{ items: ThreadMessage[] }>(`/ticket-messages/${ticketId}`, version);
+
+  useEffect(() => {
+    const list = messageList.current;
+    if (list && followMessages.current) list.scrollTop = list.scrollHeight;
+  }, [load.data, live]);
 
   useEffect(() => {
     const client = io({ path: '/api/ticket-chat', transports: ['websocket'], autoConnect: false });
@@ -45,7 +53,7 @@ export function TicketThread({ ticketId, readOnly, onResumed }: {
     });
     client.on('ticket:message', (event: { message: ThreadMessage; resumed: boolean }) => {
       if (!active || event.message.ticket_id !== ticketId) return;
-      setVersion(current => current + 1);
+      setLive(items => ({ ...items, [event.message.id]: event.message }));
       if (event.resumed) onResumed();
     });
     queueMicrotask(() => { if (active) client.connect(); });
@@ -53,7 +61,8 @@ export function TicketThread({ ticketId, readOnly, onResumed }: {
       active = false;
       socket.current = null;
       client.removeAllListeners();
-      client.disconnect();
+      // A pending reply disconnects after the server acknowledges it.
+      if (!busy.current) client.disconnect();
     };
   }, [ticketId, onResumed]);
 
@@ -69,31 +78,44 @@ export function TicketThread({ ticketId, readOnly, onResumed }: {
       if (outgoing.current?.body !== body) outgoing.current = { body, clientId: crypto.randomUUID() };
       const reply: Acknowledgement = await client.timeout(6000).emitWithAck('ticket:send', { ticketId, ...outgoing.current });
       if (!reply.ok) throw new Error(reply.error || 'No se pudo enviar el mensaje.');
+      notifications.refresh();
+      if (socket.current !== client) return;
       outgoing.current = null;
       setMessage('');
-      list.setPage(1);
-      setVersion(current => current + 1);
+      const saved = reply.message;
+      if (saved) {
+        followMessages.current = true;
+        setLive(items => ({ ...items, [saved.id]: saved }));
+      }
     } catch (error) {
-      setSendError(errorText(error));
+      if (socket.current === client) setSendError(errorText(error));
     } finally {
       busy.current = false;
-      setSending(false);
+      if (socket.current === client) setSending(false);
+      else client.disconnect();
     }
   }
 
   return <div className="ticket-thread">
     <p className="form-note" role="status">{online ? 'Chat en tiempo real conectado' : 'Chat en tiempo real desconectado'}</p>
     {connectionError && <Message>{connectionError}</Message>}
-    <Await load={list.load}>{data => <>
-      {data.items.length ? <ol className="thread-messages" aria-label="Mensajes">
-        {data.items.slice().reverse().map(row => <li className={row.author_id === user.id ? 'mine' : ''} key={row.id}>
+    <Await load={load}>{data => {
+      const rows = new Map(data.items.map(row => [row.id,row]));
+      for (const row of Object.values(live)) rows.set(row.id,row);
+      const ordered = Array.from(rows.values()).sort((a,b) => Date.parse(a.created_at) - Date.parse(b.created_at) ||
+        a.id.length - b.id.length || a.id.localeCompare(b.id));
+      return ordered.length ? <ol className="thread-messages" ref={messageList} tabIndex={0} aria-label="Mensajes"
+        onScroll={event => {
+          const list = event.currentTarget;
+          followMessages.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+        }}>
+        {ordered.map(row => <li className={row.author_id === user.id ? 'mine' : ''} key={row.id}>
           <strong>{row.author_id === user.id ? 'Tú' : row.author_name}</strong>
           <p>{row.body}</p><small>{dateTime(row.created_at)}</small>
         </li>)}
-      </ol> : <Empty label="Aún no hay mensajes en esta solicitud." />}
-      <Pagination data={data} onPage={list.setPage} />
-    </>}</Await>
-    {readOnly ? <p className="form-note">Para volver a escribir, reabre la solicitud.</p> : <form className="editor" onSubmit={send}>
+      </ol> : <Empty label="Aún no hay mensajes en esta solicitud." />;
+    }}</Await>
+    {readOnly ? <p className="form-note">La conversación es de solo lectura mientras el ticket esté cerrado.</p> : <form className="editor" onSubmit={send}>
       <Field label="Mensaje"><textarea value={message} onChange={event => setMessage(event.target.value)}
         maxLength={2000} required disabled={sending} /></Field>
       {sendError && <Message>{sendError}</Message>}

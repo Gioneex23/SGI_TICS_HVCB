@@ -7,8 +7,12 @@ export const id = z.number().int().positive().max(2147483647);
 export const date = z.iso.date().refine(value => value >= '0001-01-01');
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 export const password = z.string().min(12).max(128);
-export const roles = z.enum(['admin', 'operator', 'viewer', 'requester']);
+export const cedula = z.string().trim().regex(/^[0-9]{10}$/, 'Escribe los 10 dígitos de la cédula.');
+export const roles = z.enum(['admin', 'consultation']);
 export type Role = z.infer<typeof roles>;
+export const deleteConfirmation = z.strictObject({
+  confirmation: z.literal('confirmar', { error: 'Escribe confirmar para eliminar el registro.' }),
+});
 
 export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body, { error: issue => {

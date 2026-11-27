@@ -8,7 +8,8 @@
     "down": "node --env-file-if-exists=../.env dev.mjs down",
     "migrate": "node --env-file-if-exists=../.env database.mjs migrate",
     "seed": "node --env-file-if-exists=../.env database.mjs seed",
-    "check": "node --check dev.mjs && node --check database.mjs"
+    "admin": "node --env-file-if-exists=../.env admin.mjs",
+    "check": "node --check dev.mjs && node --check database.mjs && node --check admin.mjs"
   },
   "dependencies": {
     "@hvc/api": "0.1.0",

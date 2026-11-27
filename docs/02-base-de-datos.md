@@ -8,8 +8,9 @@
 | `database/demo/02-escenarios.sql` | Agrega tres áreas, doce equipos y casos de préstamos vencidos, reparaciones, costos y stock bajo o agotado. |
 | `database/database.mjs` | Ejecuta migraciones y datos iniciales en transacciones con un bloqueo compartido. Registra las migraciones aplicadas. El seed conserva usuarios y datos existentes. |
 | `database/dev.mjs` | Arranca la instancia de desarrollo configurada y prepara su esquema y catálogos. |
+| `database/admin.mjs` | Solicita nombre, correo, cédula y contraseña del primer administrador y lo asigna a TIC. |
 | `database/package.json` | Declara dependencias y scripts de la capa de datos. |
-| `backend/security/password.cjs` | Deriva y comprueba contraseñas con scrypt y sales individuales. Lo comparten el seed y la API. |
+| `backend/security/password.cjs` | Deriva y comprueba contraseñas con scrypt y sales individuales. Lo comparten el alta inicial y la API. |
 | `backend/security/password.d.cts` | Declara los tipos de las funciones de contraseña para el backend. |
 
 ```mermaid
@@ -26,6 +27,6 @@ erDiagram
   EXISTENCIA ||--o{ MOVIMIENTO : registra
 ```
 
-El área asociada a un préstamo, ticket, costo o evento se conserva como referencia histórica cuando el equipo cambia de área. Un área nueva puede definir sus propias bodegas. Todos los roles habilitados para consultar datos pueden ver las áreas configuradas. Las autorizaciones departamentales requieren un mapeo de usuarios a áreas antes de un despliegue distribuido.
+El área asociada a un préstamo, ticket, costo o evento se conserva como referencia histórica cuando el equipo cambia de área. Un área nueva puede definir sus propias bodegas. Administración gestiona las áreas y Consulta opera en el portal de su área asignada.
 
 Para ampliar el modelo crea un archivo SQL numerado después de la última migración. Conserva las migraciones aplicadas.

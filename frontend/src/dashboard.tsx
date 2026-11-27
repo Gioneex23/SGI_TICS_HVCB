@@ -50,7 +50,7 @@ export function DashboardPage() {
           <a href="#tickets" className="button small">Ver tickets <ArrowRight size={15} /></a></div>
         <Table rows={data.recent_tickets} rowKey={row => row.id} columns={[
           { header: 'Ticket', cell: row => <Cell primary={row.title} secondary={`#${row.id} · ${row.area_name}`} /> },
-          { header: 'Tipo', cell: row => <Badge value={row.kind} /> },
+          { header: 'Tipo', cell: row => <Badge value={row.kind === 'repair' ? 'support' : row.kind} /> },
           { header: 'Prioridad', cell: row => <Badge value={row.priority} /> },
           { header: 'Estado', cell: row => <Badge value={row.status} /> },
           { header: 'Fecha', cell: row => dateTime(row.created_at) },
