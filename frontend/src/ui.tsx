@@ -110,8 +110,8 @@ export function Modal({ title, close, children, headerContent }: {
     <div className="dialog-body">{children}</div>
   </dialog>;
 }
-export function Form({ submit, done, close, children, submitLabel = 'Guardar', disabled = false, onDelete }:
-  { submit: (data: FormData) => Promise<unknown>; done: () => void; close: () => void; children: ReactNode;
+export function Form<T>({ submit, done, close, children, submitLabel = 'Guardar', disabled = false, onDelete }:
+  { submit: (data: FormData) => Promise<T>; done: (result: T) => void; close: () => void; children: ReactNode;
     submitLabel?: string; disabled?: boolean; onDelete?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -122,7 +122,7 @@ export function Form({ submit, done, close, children, submitLabel = 'Guardar', d
     saving.current = true;
     setBusy(true);
     setError('');
-    try { await submit(new FormData(event.currentTarget)); done(); }
+    try { done(await submit(new FormData(event.currentTarget))); }
     catch (failure) { setError(errorText(failure)); }
     finally { saving.current = false; setBusy(false); }
   }

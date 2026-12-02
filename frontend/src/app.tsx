@@ -285,28 +285,46 @@ function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
 export default function App() {
   const [user, setUser] = useState<BrowserSession | null | undefined>(undefined);
   const [error, setError] = useState('');
+  const [connectionError, setConnectionError] = useState(false);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   useEffect(() => {
     let controller = new AbortController();
+    let retryTimer: number | undefined;
     function openSession(signal: AbortSignal, allowReload = true) {
       queueMicrotask(() => {
         if (signal.aborted) return;
         const reload_guard = allowReload ? consumeReloadGuard() : undefined;
-        api<BrowserSession>('/auth/browser-session', { method: 'POST', body: { reload_guard }, signal }).then(account => {
-          if (!signal.aborted) setUser(account);
-        }, failure => {
-          if (signal.aborted) return;
-          if (!(failure instanceof ApiError && failure.status === 401)) setError(errorText(failure));
-          setUser(null);
-        });
+        const retryUntil = Date.now() + 20_000;
+        async function checkSession() {
+          try {
+            const account = await api<BrowserSession | undefined>('/auth/browser-session', {
+              method: 'POST', body: { reload_guard }, signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+            });
+            if (!signal.aborted) setUser(account ?? null);
+          } catch (failure) {
+            if (signal.aborted) return;
+            if (failure instanceof ApiError && failure.status === 401) {
+              setUser(null);
+              return;
+            }
+            const transient = failure instanceof TypeError || (failure instanceof ApiError && failure.status >= 500)
+              || (failure instanceof DOMException && failure.name === 'TimeoutError');
+            if (transient && Date.now() < retryUntil) retryTimer = window.setTimeout(checkSession, 1000);
+            else setConnectionError(true);
+          }
+        }
+        void checkSession();
       });
     }
     openSession(controller.signal);
     function restored(event: PageTransitionEvent) {
       if (!event.persisted) return;
       controller.abort();
+      window.clearTimeout(retryTimer);
       controller = new AbortController();
       setUser(undefined);
       setError('');
+      setConnectionError(false);
       openSession(controller.signal, false);
     }
     function expired() { setError('Tu sesión venció. Inicia sesión de nuevo.'); setUser(null); }
@@ -314,12 +332,21 @@ export default function App() {
     window.addEventListener('pageshow', restored);
     return () => {
       controller.abort();
+      window.clearTimeout(retryTimer);
       window.removeEventListener('session-expired', expired);
       window.removeEventListener('pageshow', restored);
     };
-  }, []);
+  }, [connectionAttempt]);
   useEffect(() => user ? trackBrowserSession(user.logout_guard) : undefined, [user]);
-  if (user === undefined) return <p className="loading startup" role="status">Comprobando la sesión…</p>;
+  if (user === undefined) return <div className="loading startup">
+    {connectionError ? <>
+      <Message>No se pudo conectar con el servidor. Vuelve a intentarlo cuando esté disponible.</Message>
+      <button type="button" className="button" onClick={() => {
+        setConnectionError(false);
+        setConnectionAttempt(current => current + 1);
+      }}>Reintentar conexión</button>
+    </> : <p role="status">Conectando con el servidor…</p>}
+  </div>;
   return user ? <Shell user={user} onLogout={() => {
     setUser(null);
     setError('');

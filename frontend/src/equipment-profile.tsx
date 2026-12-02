@@ -1,14 +1,16 @@
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { api, Asset, useData } from './api';
 import { useWorkspace } from './context';
 import { dateOnly } from './format';
 import { Await, Field, Form, input, Modal } from './ui';
 
-type ProfileField = readonly [name: string, label: string, format: number | 'date' | 'boolean' | { min: number; max: number }];
+type ProfileField = readonly [name: string, label: string, format: number | 'date' | 'boolean' | 'condition' | { min: number; max: number }];
 type Profile = Record<string, string | number | boolean | undefined>;
-type ProfileSection = { title: string; fields: readonly ProfileField[] };
+type ProfileSection = { id?: string; title: string; fields: readonly ProfileField[] };
+type ComputerType = 'Escritorio' | 'Laptop';
 export type ProfileGroup = 'computers' | 'printers' | 'network' | 'surveillance';
+const equipmentConditions = ['Malo', 'Intermedio', 'Bueno', 'No tiene'];
 
 const identification: readonly ProfileField[] = [
   ["brand","Marca",60],
@@ -39,6 +41,14 @@ function responsibleFields(equipment: 'computadora' | 'impresora'): readonly Pro
   ];
 }
 
+const networkPresence: ProfileField = ["has_network_card","Tiene tarjeta de red","boolean"];
+const computerNetwork: ProfileSection = {
+  id: 'computer-network', title: 'Red', fields: [
+    networkPresence,
+    ["network_card_condition","Estado de la tarjeta de red","condition"],
+  ],
+};
+
 const computerSections: readonly ProfileSection[] = [
   { title: "Responsable", fields: [
     ...responsibleFields('computadora'),
@@ -50,40 +60,70 @@ const computerSections: readonly ProfileSection[] = [
     ["processor_speed","Velocidad del procesador",40],
     ["processor_unit","Unidad",25],
   ] },
-  { title: "Red y estado del equipo", fields: [
-    ["has_network_card","Tiene tarjeta de red","boolean"],
-    ["network_card_condition","Estado de la tarjeta de red",80],
-    ["equipment_condition","Estado físico del equipo",80],
-  ] },
-  { title: "Sistema operativo", fields: [
+  { title: "Sistema operativo y ofimática", fields: [
     ["operating_system","Sistema operativo",120],
     ["operating_system_version","Versión del sistema operativo",120],
-  ] },
-  { title: "Ofimática", fields: [
     ["office_suite","Paquete de ofimática",120],
     ["office_use","Uso de paquetes de oficina",120],
     ["office_options","Opciones de uso",500],
   ] },
+];
+
+const peripheralGroups: readonly ProfileSection[] = [
+  { title: 'Teclado', fields: [
+    ["has_keyboard","Tiene teclado","boolean"],
+    ["keyboard_code","Código del teclado",100],
+    ["keyboard_condition","Estado del teclado","condition"],
+    ["keyboard_notes","Observaciones del teclado",1000],
+  ] },
+  { title: 'Mouse', fields: [
+    ["has_mouse","Tiene mouse","boolean"],
+    ["mouse_code","Código del mouse",100],
+    ["mouse_condition","Estado del mouse","condition"],
+    ["mouse_notes","Observaciones del mouse",1000],
+  ] },
+];
+
+const peripherals: ProfileSection = {
+  title: 'Periféricos', fields: peripheralGroups.flatMap(group => group.fields),
+};
+
+const desktopSections: readonly ProfileSection[] = [
+  computerNetwork,
   { title: "Monitor", fields: [
     ["monitor_brand","Marca del monitor",100],
     ["other_monitor_brand","Otra marca del monitor",100],
     ["monitor_type","Tipo de monitor",80],
     ["monitor_size","Tamaño del monitor",50],
-    ["monitor_condition","Estado del monitor",80],
+    ["monitor_condition","Estado del monitor","condition"],
     ["monitor_code","Código del monitor",100],
     ["monitor_notes","Observaciones del monitor",1000],
   ] },
-  { title: "Periféricos", fields: [
-    ["has_keyboard","Tiene teclado","boolean"],
-    ["keyboard_code","Código del teclado",100],
-    ["keyboard_condition","Estado del teclado",80],
-    ["keyboard_notes","Observaciones del teclado",1000],
-    ["has_mouse","Tiene mouse","boolean"],
-    ["mouse_code","Código del mouse",100],
-    ["mouse_condition","Estado del mouse",80],
-    ["mouse_notes","Observaciones del mouse",1000],
-  ] },
+  peripherals,
 ];
+
+const laptopPower: ProfileSection = {
+  title: 'Batería y cargador', fields: [
+    ["battery_condition","Estado de la batería","condition"], ["has_charger","¿Incluye cargador?","boolean"],
+  ],
+};
+
+const laptopSections: readonly ProfileSection[] = [
+  { title: 'Pantalla, teclado y panel táctil', fields: [
+    ["screen_size","Tamaño de la pantalla",50],
+    ["integrated_keyboard_condition","Estado del teclado integrado","condition"],
+    ["touchpad_condition","Estado del panel táctil","condition"],
+  ] },
+  laptopPower,
+];
+
+const computerHardware: Record<ComputerType | '', readonly ProfileSection[]> = {
+  '': [{ ...computerNetwork, fields: [networkPresence] }],
+  Escritorio: desktopSections,
+  Laptop: laptopSections.map(section => section === laptopPower
+    ? { id: computerNetwork.id, title: 'Red, batería y cargador', fields: [networkPresence, ...section.fields] }
+    : section),
+};
 
 const recordingSection: ProfileSection = {
   title: 'Grabación',
@@ -99,14 +139,17 @@ const equipmentProfiles: Record<ProfileGroup, {
 }> = {
   computers: {
     name: 'computadora', confirmation: 'Computadora registrada.', endpoint: 'computer-profile',
-    requiredFields: [...identification, ["type","Tipo",80], ["disk_size","Tamaño del disco",50], ["ram","Memoria RAM",50], ...purchase],
-    optionalSections: computerSections,
+    requiredFields: [
+      ...identification, ["type","Tipo",80], ["disk_size","Tamaño del disco",50], ["ram","Memoria RAM",50],
+      ["equipment_condition","Estado físico del equipo","condition"], ...purchase,
+    ],
+    optionalSections: [...computerSections, ...desktopSections, ...laptopSections],
   },
   printers: {
     name: 'impresora', confirmation: 'Impresora registrada.', endpoint: 'printer-profile',
     requiredFields: [
       ...identification, ["type","Tipo de impresora",80], ["ink_type","Tipo de tinta",80],
-      ["equipment_condition","Estado del equipo",80], ...purchase,
+      ["equipment_condition","Estado del equipo","condition"], ...purchase,
     ],
     optionalSections: [
       { title: 'Responsable', fields: responsibleFields('impresora') },
@@ -117,7 +160,7 @@ const equipmentProfiles: Record<ProfileGroup, {
     name: 'equipo de red', confirmation: 'Equipo de red registrado.', endpoint: 'network-profile',
     requiredFields: [
       ["type","Tipo de equipo de red",80], ...identification, ["port_count","Cantidad de puertos",{ min: 0, max: 65535 }],
-      ["equipment_condition","Estado del equipo",80], ...inventoryCodes,
+      ["equipment_condition","Estado del equipo","condition"], ...inventoryCodes,
     ],
     optionalSections: [
       { title: 'Ubicación', fields: [
@@ -130,7 +173,7 @@ const equipmentProfiles: Record<ProfileGroup, {
     name: 'sistema de videovigilancia', confirmation: 'Sistema de videovigilancia registrado.', endpoint: 'surveillance-profile',
     requiredFields: [
       ["camera_count","Número de cámaras",{ min: 1, max: 1000000 }],
-      ["operating_condition","Estado operativo del sistema",80], ["output_type","Tipo de salida",120],
+      ["operating_condition","Estado operativo del sistema","condition"], ["output_type","Tipo de salida",120],
       ["camera_brands","Marca o marcas de las cámaras",160], ["camera_models","Modelo o modelos de las cámaras",200],
     ],
     optionalSections: [
@@ -150,11 +193,16 @@ export function profileGroupFor(asset: Asset): ProfileGroup | undefined {
   return undefined;
 }
 
-function ProfileInputs({ fields, required = false }: { fields: readonly ProfileField[]; required?: boolean }) {
-  return <div className="field-grid">{fields.map(([name, label, format]) =>
+function ProfileInputs({ fields, required = false, leading }: {
+  fields: readonly ProfileField[]; required?: boolean; leading?: ReactNode;
+}) {
+  return <div className="field-grid">{leading}{fields.map(([name, label, format]) =>
     <Field key={name} label={label}>
       {format === 'boolean' ? <select name={name} defaultValue="">
         <option value="">Sin indicar</option><option value="yes">Sí</option><option value="no">No</option>
+      </select> : format === 'condition' ? <select name={name} defaultValue="" required={required}>
+        <option value="" disabled={required}>{required ? 'Selecciona el estado' : 'Sin indicar'}</option>
+        {equipmentConditions.map(value => <option key={value}>{value}</option>)}
       </select> : typeof format === 'object' ?
         <input name={name} type="number" min={format.min} max={format.max} step={1} required={required} /> :
         typeof format === 'number' && format >= 500 ?
@@ -177,14 +225,37 @@ function RecordingInputs() {
   </div>;
 }
 
+function PeripheralInputs() {
+  return <div className="field-grid">
+    {peripheralGroups.map(item => <fieldset key={item.title} className="profile-peripheral">
+      <legend>{item.title}</legend>
+      <ProfileInputs fields={item.fields} />
+    </fieldset>)}
+  </div>;
+}
+
 export function EquipmentProfileRegistration({ group, close }: { group: ProfileGroup; close: () => void }) {
   const { selectedArea, saved } = useWorkspace();
   const { confirmation, requiredFields, optionalSections } = equipmentProfiles[group];
+  const [computerType, setComputerType] = useState<ComputerType | ''>('');
   const [section, setSection] = useState(0);
   const panelId = useId();
   const tablist = useRef<HTMLDivElement>(null);
   const panels = useRef<HTMLDivElement>(null);
-  const sections = [{ title: 'Información obligatoria', fields: requiredFields }, ...optionalSections];
+  const isComputer = group === 'computers';
+  const initialFields = isComputer ? requiredFields.filter(([name]) => name !== 'type') : requiredFields;
+  const additionalSections = isComputer ? [...computerSections, ...computerHardware[computerType]] : optionalSections;
+  const sections: readonly ProfileSection[] = [{ title: 'Información obligatoria', fields: initialFields }, ...additionalSections];
+  const computerTypeField = <Field label="Tipo de computadora">
+    <select name="type" required value={computerType} onChange={event => {
+      const value = event.target.value;
+      setComputerType(value === 'Escritorio' || value === 'Laptop' ? value : '');
+    }}>
+      <option value="" disabled>Selecciona el tipo</option>
+      <option value="Escritorio">Escritorio</option>
+      <option value="Laptop">Laptop</option>
+    </select>
+  </Field>;
 
   useLayoutEffect(() => {
     panels.current?.closest('.dialog-body')?.scrollTo({ top: 0 });
@@ -213,7 +284,7 @@ export function EquipmentProfileRegistration({ group, close }: { group: ProfileG
 
   return <Modal title={equipmentRegistrationTitle(group)} close={close} headerContent={
     <div className="profile-tabs" ref={tablist} role="tablist" aria-label="Secciones del registro">
-      {sections.map((item, index) => <button key={item.title} type="button" role="tab"
+      {sections.map((item, index) => <button key={item.id ?? item.title} type="button" role="tab"
         id={`${panelId}-tab-${index}`} aria-selected={section === index} aria-controls={`${panelId}-panel-${index}`}
         tabIndex={section === index ? 0 : -1} onClick={() => setSection(index)} onKeyDown={event => moveTab(event, index)}>
         {item.title}
@@ -221,7 +292,7 @@ export function EquipmentProfileRegistration({ group, close }: { group: ProfileG
     </div>
   }>
     <Form close={close} done={() => { close(); saved(confirmation); }} submit={form => {
-      const profile: Profile = {};
+      const profile: Profile = isComputer ? { type: computerType } : {};
       for (const [name, , format] of sections.flatMap(item => item.fields)) {
         const value = input(form, name);
         if (value) profile[name] = format === 'boolean' ? value === 'yes' : typeof format === 'object' ? Number(value) : value;
@@ -229,9 +300,10 @@ export function EquipmentProfileRegistration({ group, close }: { group: ProfileG
       return api('/assets/warehouse', { method: 'POST', body: { group, area_id: selectedArea?.id, profile } });
     }}>
       <div ref={panels} onInvalidCapture={showRequiredSection}>
-        {sections.map((item, index) => <div key={item.title} className="profile-tab-panel" role="tabpanel"
+        {sections.map((item, index) => <div key={item.id ?? item.title} className="profile-tab-panel" role="tabpanel"
           id={`${panelId}-panel-${index}`} aria-labelledby={`${panelId}-tab-${index}`} hidden={section !== index}>
-          {item === recordingSection ? <RecordingInputs /> : <ProfileInputs fields={item.fields} required={index === 0} />}
+          {item === recordingSection ? <RecordingInputs /> : item === peripherals ? <PeripheralInputs /> :
+            <ProfileInputs fields={item.fields} required={index === 0} leading={index === 0 && isComputer ? computerTypeField : undefined} />}
         </div>)}
       </div>
     </Form>

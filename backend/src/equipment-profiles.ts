@@ -25,7 +25,9 @@ const responsible = {
   department: text(160).optional(),
 };
 
-export const computerProfile = z.strictObject({
+const equipmentCondition = z.enum(['Malo', 'Intermedio', 'Bueno', 'No tiene']);
+
+const computerBase = {
   ...identification,
   disk_size: text(50),
   ram: text(50),
@@ -43,8 +45,7 @@ export const computerProfile = z.strictObject({
 
   // Red y estado del equipo
   has_network_card: z.boolean().optional(),
-  network_card_condition: text(80).optional(),
-  equipment_condition: text(80).optional(),
+  equipment_condition: equipmentCondition,
 
   // Sistema operativo
   operating_system: text(120).optional(),
@@ -54,31 +55,45 @@ export const computerProfile = z.strictObject({
   office_suite: text(120).optional(),
   office_use: text(120).optional(),
   office_options: text(500).optional(),
+};
 
-  // Monitor
+const desktopHardware = {
+  network_card_condition: equipmentCondition.optional(),
   monitor_brand: text(100).optional(),
   other_monitor_brand: text(100).optional(),
   monitor_type: text(80).optional(),
   monitor_size: text(50).optional(),
-  monitor_condition: text(80).optional(),
+  monitor_condition: equipmentCondition.optional(),
   monitor_code: text(100).optional(),
   monitor_notes: text(1000).optional(),
 
   // Periféricos
   has_keyboard: z.boolean().optional(),
   keyboard_code: text(100).optional(),
-  keyboard_condition: text(80).optional(),
+  keyboard_condition: equipmentCondition.optional(),
   keyboard_notes: text(1000).optional(),
   has_mouse: z.boolean().optional(),
   mouse_code: text(100).optional(),
-  mouse_condition: text(80).optional(),
+  mouse_condition: equipmentCondition.optional(),
   mouse_notes: text(1000).optional(),
-});
+};
+
+export const computerProfile = z.discriminatedUnion('type', [
+  z.strictObject({ ...computerBase, type: z.literal('Escritorio'), ...desktopHardware }),
+  z.strictObject({
+    ...computerBase, type: z.literal('Laptop'),
+    screen_size: text(50).optional(),
+    integrated_keyboard_condition: equipmentCondition.optional(),
+    touchpad_condition: equipmentCondition.optional(),
+    battery_condition: equipmentCondition.optional(),
+    has_charger: z.boolean().optional(),
+  }),
+]);
 
 export const printerProfile = z.strictObject({
   ...identification,
   ink_type: text(80),
-  equipment_condition: text(80),
+  equipment_condition: equipmentCondition,
   ...purchase,
   ...responsible,
   notes: text(1000).optional(),
@@ -87,7 +102,7 @@ export const printerProfile = z.strictObject({
 export const networkProfile = z.strictObject({
   ...identification,
   port_count: z.number().int().min(0).max(65535),
-  equipment_condition: text(80),
+  equipment_condition: equipmentCondition,
   serial: purchase.serial,
   fixed_asset_code: purchase.fixed_asset_code,
   ownership: responsible.ownership,
@@ -98,7 +113,7 @@ export const networkProfile = z.strictObject({
 
 export const surveillanceProfile = z.strictObject({
   camera_count: z.number().int().min(1).max(1000000),
-  operating_condition: text(80),
+  operating_condition: equipmentCondition,
   output_type: text(120),
   camera_brands: text(160),
   camera_models: text(200),

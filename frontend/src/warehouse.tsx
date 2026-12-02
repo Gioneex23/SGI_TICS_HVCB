@@ -3,6 +3,7 @@ import { api, Asset, Choice, Movement, Page, queryPath, Stock, SupplyChoice, use
 import { EquipmentProfileRegistration, equipmentRegistrationTitle } from './equipment-profile';
 import { useWorkspace } from './context';
 import { dateTime } from './format';
+import { MovementSlip } from './movement-slip';
 import { RemotePicker, warehouseOptions, WorkspaceAreaFilter } from './picker';
 import { Await, Badge, Cell, DateFilters, Field, Form, input, Message, Modal, NewButton, PageActions, PagedTable, SearchBox } from './ui';
 
@@ -19,7 +20,7 @@ const equipmentGroups = [
 type WarehouseView = typeof warehouseViews[number]['key'];
 type EquipmentGroup = typeof equipmentGroups[number]['key'];
 
-function SupplyEditor({ close }: { close: () => void }) {
+function SupplyEditor({ close, movementRegistered }: { close: () => void; movementRegistered: (id: string) => void }) {
   const { selectedArea, saved } = useWorkspace();
   const [area, setArea] = useState(selectedArea);
   const [warehouse, setWarehouse] = useState<Choice | null>(null);
@@ -29,8 +30,12 @@ function SupplyEditor({ close }: { close: () => void }) {
   const needsWarehouse = (available.data?.length ?? 0) > 1;
   const destination = needsWarehouse ? warehouse : singleWarehouse;
   return <Modal title="Registrar suministro" close={close}>
-    <Form close={close} disabled={!destination} done={() => { close(); saved('Suministro registrado.'); }}
-      submit={form => api('/supplies', { method: 'POST', body: {
+    <Form<{ movement_id: string | null }> close={close} disabled={!destination} done={({ movement_id }) => {
+      if (movement_id) movementRegistered(movement_id);
+      else close();
+      saved('Suministro registrado.');
+    }}
+      submit={form => api<{ movement_id: string | null }>('/supplies', { method: 'POST', body: {
         name: input(form,'name'), area_id: area?.id, warehouse_id: destination?.id,
         minimum: Number(input(form,'minimum')), quantity: Number(input(form,'quantity')), unit: input(form,'unit'),
       } })}>
@@ -50,7 +55,9 @@ function SupplyEditor({ close }: { close: () => void }) {
   </Modal>;
 }
 
-function StockEditor({ action, close }: { action: Exclude<Action, 'supply'>; close: () => void }) {
+function StockEditor({ action, close, movementRegistered }: {
+  action: Exclude<Action, 'supply'>; close: () => void; movementRegistered: (id: string) => void;
+}) {
   const { area, saved } = useWorkspace();
   const [selected, setSelected] = useState<Choice | null>(null);
   const [supply, setSupply] = useState<SupplyChoice | null>(null);
@@ -60,7 +67,11 @@ function StockEditor({ action, close }: { action: Exclude<Action, 'supply'>; clo
   const title = { stock: 'Configurar existencias', movement: 'Registrar movimiento' }[action];
   const endpoint = { stock: '/stock', movement: '/stock/movements' }[action];
   const result = { stock: 'Existencias configuradas.', movement: 'Movimiento registrado.' }[action];
-  return <Modal title={title} close={close}><Form close={close} done={() => { close(); saved(result); }}
+  return <Modal title={title} close={close}><Form<{ id?: string }> close={close} done={record => {
+    if (action === 'movement' && record.id) movementRegistered(record.id);
+    else close();
+    saved(result);
+  }}
     disabled={!warehouse || !supply}
     submit={form => {
       const location = { warehouse_id: warehouse?.id, supply_id: supply?.id };
@@ -68,7 +79,7 @@ function StockEditor({ action, close }: { action: Exclude<Action, 'supply'>; clo
         stock: { ...location, minimum: Number(input(form, 'minimum')) },
         movement: { ...location, quantity: Number(input(form, 'quantity')), direction: input(form, 'direction'), reason: input(form, 'reason') },
       };
-      return api(endpoint, { method: 'POST', body: payload[action] });
+      return api<{ id?: string }>(endpoint, { method: 'POST', body: payload[action] });
     }}>
       {(available.data?.length ?? 0) > 1 && <RemotePicker label="Ubicación de suministros" path={path} value={selected}
         onChange={option => { setSelected(option); setSupply(null); }} />}
@@ -98,7 +109,12 @@ export function WarehousePage() {
   const [dates, setDates] = useState({ from: '', to: '' });
   const [action, setAction] = useState<Action>();
   const [registration, setRegistration] = useState<EquipmentGroup>();
+  const [slipId, setSlipId] = useState<string>();
   const close = () => setAction(undefined);
+  function openSlip(id: string) {
+    close();
+    setSlipId(id);
+  }
   const filters = { area, q: search, ...dates };
   const dateLabel = { equipment: 'Fecha de registro del equipo', supplies: 'Fecha del último movimiento', movements: 'Fecha del movimiento' }[tab];
 
@@ -161,11 +177,13 @@ export function WarehousePage() {
         { header: 'Movimiento', cell: row => <Cell primary={row.delta > 0 ? 'Entrada +' + row.delta : 'Salida ' + Math.abs(row.delta)} secondary={row.reason} /> },
         { header: 'Saldo', cell: row => row.balance },
         { header: 'Registró', cell: row => <Cell primary={row.actor_name} secondary={dateTime(row.created_at)} /> },
+        { header: 'Oficio', cell: row => <button type="button" className="button small" onClick={() => openSlip(row.id)}>Ver oficio</button> },
       ]} />}
     </section>
     {registration && <EquipmentProfileRegistration group={registration} close={() => setRegistration(undefined)} />}
-    {action === 'supply' && <SupplyEditor close={close} />}
-    {action && action !== 'supply' && <StockEditor key={action} action={action} close={close} />}
+    {action === 'supply' && <SupplyEditor close={close} movementRegistered={openSlip} />}
+    {action && action !== 'supply' && <StockEditor key={action} action={action} close={close} movementRegistered={openSlip} />}
+    {slipId && <MovementSlip reference={{ kind: 'supply', id: slipId }} close={() => setSlipId(undefined)} />}
   </>;
 }
 

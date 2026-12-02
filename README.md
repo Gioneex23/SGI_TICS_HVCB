@@ -69,5 +69,9 @@ Para probar los compilados, ejecuta `npm run build`, luego `npm start` para Nest
 24. [Pestañas del registro de equipos](docs/24-pestanas-del-registro-de-equipos.md)
 25. [Identidad MSP y navegación superior](docs/25-identidad-msp-y-navegacion.md)
 26. [Fichas de Red y Videovigilancia](docs/26-red-y-videovigilancia.md)
+27. [Conexión al iniciar sesión y tipos de computadora](docs/27-acceso-y-tipos-de-computadora.md)
+28. [Estados y pestañas de la ficha de computadora](docs/28-estados-y-pestanas-de-computadora.md)
+29. [Periféricos y estados de equipos](docs/29-perifericos-y-estados-de-equipos.md)
+30. [Oficios de movimiento y avisos de ingreso](docs/30-oficios-de-movimiento-y-acceso.md)
 
 El intercambio con Activos Fijos funciona mediante CSV. Para conectarlo directamente al sistema institucional se necesita su formato o documentación de API y una cuenta de integración autorizada. Administración opera en todas las áreas. El portal de Consulta usa el área asignada a cada cuenta.

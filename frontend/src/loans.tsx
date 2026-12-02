@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, Choice, Loan, Page, queryPath, usePage } from './api';
 import { useWorkspace } from './context';
 import { dateOnly, dateTime, labels, today } from './format';
+import { MovementSlip, type SlipReference } from './movement-slip';
 import { assetOptions, RemotePicker, WorkspaceAreaFilter } from './picker';
 import { Await, Badge, Cell, DateFilters, Field, Filter, Form, input, Modal, NewButton, optional, PageActions, PagedTable, SearchBox } from './ui';
 
@@ -12,15 +13,16 @@ function loanState(loan: Loan) {
   return loan.due_on < date ? 'overdue' : 'active';
 }
 
-function LoanEditor({ close }: { close: () => void }) {
+function LoanEditor({ close, registered }: { close: () => void; registered: (id: number) => void }) {
   const { selectedArea, user, saved } = useWorkspace();
   const [asset, setAsset] = useState<Choice | null>(null);
   const [area, setArea] = useState<Choice | null>(selectedArea);
   const [borrower, setBorrower] = useState<Choice | null>(null);
   const [issuer, setIssuer] = useState<Choice | null>({ id: user.id, label: user.name });
   return <Modal title="Registrar préstamo" close={close}>
-    <Form close={close} disabled={!asset || !area || !borrower || !issuer} done={() => { close(); saved('Préstamo registrado.'); }}
-      submit={form => api('/loans', { method: 'POST', body: {
+    <Form<{ id: number }> close={close} disabled={!asset || !area || !borrower || !issuer}
+      done={({ id }) => { registered(id); saved('Préstamo registrado.'); }}
+      submit={form => api<{ id: number }>('/loans', { method: 'POST', body: {
         asset_id: asset?.id, area_id: area?.id, borrower_id: borrower?.id, issued_by_id: issuer?.id,
         due_on: input(form, 'due'), note: optional(form, 'note'),
       } })}>
@@ -45,7 +47,12 @@ export function LoansPage() {
   const [dates, setDates] = useState({ from: '', to: '' });
   const { load, pagination } = usePage<Page<Loan>>('/loans', { area, status: filter, q: search, ...dates }, version);
   const [modal, setModal] = useState<'new' | { loan: Loan; details: boolean }>();
+  const [slip, setSlip] = useState<SlipReference>();
   const close = () => setModal(undefined);
+  function openSlip(reference: SlipReference) {
+    close();
+    setSlip(reference);
+  }
   return <>
     {canWrite && <PageActions><NewButton onClick={() => setModal('new')}>Nuevo préstamo</NewButton></PageActions>}
     <section className="card"><div className="toolbar">
@@ -70,20 +77,26 @@ export function LoansPage() {
           {canWrite && !row.returned_at && <button className="button small" onClick={() => setModal({ loan: row, details: false })}>Devolver</button>}
         </div> },
       ]} />}</Await></section>
-    {modal === 'new' && <LoanEditor close={close} />}
+    {modal === 'new' && <LoanEditor close={close} registered={id => openSlip({ kind: 'loan-out', id })} />}
     {modal && modal !== 'new' && <Modal title={modal.details ? `Préstamo #${modal.loan.id}` : 'Registrar devolución'} close={close}>
       <p className="form-note">{modal.loan.asset_name} · {modal.loan.borrower}</p>
-      {modal.details ? <dl className="details">
+      {modal.details ? <><dl className="details">
         <dt>Área receptora</dt><dd>{modal.loan.area_name}</dd>
         <dt>Responsable del área</dt><dd>{modal.loan.borrower}</dd>
         <dt>Entregado por TIC</dt><dd>{modal.loan.issued_by_name ?? 'Sin registrar'}</dd>
         <dt>Salida</dt><dd>{dateTime(modal.loan.checked_out_at)}</dd><dt>Vencimiento</dt><dd>{dateOnly(modal.loan.due_on)}</dd>
         <dt>Devolución</dt><dd>{dateTime(modal.loan.returned_at)}</dd><dt>Observación de salida</dt><dd>{modal.loan.note ?? '—'}</dd>
         <dt>Observación de devolución</dt><dd>{modal.loan.return_note ?? '—'}</dd>
-      </dl> : <Form close={close} submitLabel="Registrar devolución" done={() => { close(); saved('Devolución registrada.'); }}
-        submit={form => api(`/loans/${modal.loan.id}/return`, { method: 'POST', body: { note: optional(form, 'note') } })}>
+      </dl><div className="ticket-actions">
+        <button type="button" className="button" onClick={() => openSlip({ kind: 'loan-out', id: modal.loan.id })}>Oficio de salida</button>
+        {modal.loan.returned_at && <button type="button" className="button"
+          onClick={() => openSlip({ kind: 'loan-return', id: modal.loan.id })}>Oficio de devolución</button>}
+      </div></> : <Form<{ id: number }> close={close} submitLabel="Registrar devolución"
+        done={({ id }) => { openSlip({ kind: 'loan-return', id }); saved('Devolución registrada.'); }}
+        submit={form => api<{ id: number }>(`/loans/${modal.loan.id}/return`, { method: 'POST', body: { note: optional(form, 'note') } })}>
         <Field label="Observación de devolución"><textarea name="note" maxLength={1000} /></Field>
       </Form>}
     </Modal>}
+    {slip && <MovementSlip reference={slip} close={() => setSlip(undefined)} />}
   </>;
 }

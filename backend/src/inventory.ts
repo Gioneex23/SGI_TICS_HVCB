@@ -22,6 +22,9 @@ const loanSchema = z.strictObject({
 });
 const returnSchema = z.strictObject({ note: text(1000).nullable() });
 const retireSchema = z.strictObject({ reason: text(1000) });
+const loanSelect = `SELECT l.id,l.asset_id,l.area_id,l.borrower,l.issued_by_name,l.note,l.due_on::text,l.checked_out_at,
+    l.returned_at,l.return_note,a.tag AS asset_tag,a.name AS asset_name,d.name AS area_name
+  FROM loans l JOIN assets a ON a.id=l.asset_id JOIN areas d ON d.id=l.area_id`;
 const equipmentGroup = z.enum(['computers', 'network', 'surveillance', 'printers']);
 type EquipmentGroup = z.infer<typeof equipmentGroup>;
 const warehouseCategories: Record<EquipmentGroup, string> = {
@@ -252,14 +255,19 @@ export class LoansController {
     const { area, status, page, pageSize, q, ...range } = parse(areaQuery.extend({
       status: z.enum(['active','due_today','overdue','returned_loan']).optional(), ...dateFields,
     }), query);
-    return getPage(this.db, `SELECT l.id,l.asset_id,l.area_id,l.borrower,l.issued_by_name,l.note,l.due_on::text,l.checked_out_at,
-      l.returned_at,l.return_note,a.tag AS asset_tag,a.name AS asset_name,d.name AS area_name
-      FROM loans l JOIN assets a ON a.id=l.asset_id JOIN areas d ON d.id=l.area_id
+    return getPage(this.db, `${loanSelect}
       WHERE ($1::int IS NULL OR l.area_id=$1) AND ($2::text IS NULL OR $2=CASE
         WHEN l.returned_at IS NOT NULL THEN 'returned_loan' WHEN l.due_on<$3::date THEN 'overdue' ELSE 'active' END
         OR ($2='due_today' AND l.due_on=$3::date AND l.returned_at IS NULL))
         AND ${searchSql(4,'l.borrower','l.issued_by_name','d.name','a.name','a.tag')} AND ${dateSql('l.checked_out_at',5)}`,
       'l.checked_out_at DESC,l.id DESC', [area ?? null,status ?? null,localDate(),normalizeSearch(q),...dateRange(range)], { page, pageSize });
+  }
+
+  @Get(':id')
+  @Roles('admin')
+  async loan(@Param('id', ParseIntPipe) loanId: number) {
+    const [loan] = await this.db.rows(`${loanSelect} WHERE l.id=$1`, [parse(id, loanId)]);
+    return found(loan,'El préstamo');
   }
 
   @Post()

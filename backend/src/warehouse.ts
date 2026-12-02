@@ -1,10 +1,10 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CurrentUser, Roles, User } from './auth';
 import { Database } from './database';
 import { areaQuery, dateFields, dateRange, dateSql, getPage, listQuery, normalizeSearch, OPTION_LIMIT, queryId, searchQuery, searchSql } from './listing';
-import { code, id, parse, text } from './validation';
+import { code, found, id, parse, text } from './validation';
 
 const supplyFields = { name: text(140), unit: text(30) };
 const stockQuantity = z.number().int().min(0).max(1000000);
@@ -18,6 +18,14 @@ const movementSchema = z.strictObject({
   warehouse_id: id, supply_id: id, quantity: z.number().int().min(1).max(1000000),
   direction: z.enum(['in', 'out']), reason: text(1000),
 });
+const movementId = z.string().regex(/^[1-9][0-9]{0,18}$/).pipe(
+  z.string().refine(value => BigInt(value) <= 9223372036854775807n),
+);
+const movementSelect = `SELECT m.id,m.warehouse_id,m.supply_id,m.delta,m.balance,m.reason,m.created_at,
+    w.area_id,a.name AS area_name,w.name AS warehouse_name,p.name AS supply_name,p.sku,p.unit,
+    coalesce(u.name,'Usuario eliminado') AS actor_name
+  FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id
+  JOIN areas a ON a.id=w.area_id JOIN supplies p ON p.id=m.supply_id LEFT JOIN users u ON u.id=m.actor_id`;
 
 @Controller()
 export class WarehouseController {
@@ -61,11 +69,14 @@ export class WarehouseController {
         'INSERT INTO supplies(sku,name,unit) VALUES ($1,$2,$3) RETURNING id,sku,name,unit', [sku,input.name,input.unit]);
       await client.query('INSERT INTO stock(warehouse_id,supply_id,minimum,quantity) VALUES ($1,$2,$3,$4)',
         [warehouseId,supply.id,input.minimum,input.quantity]);
+      let movement_id: string | null = null;
       if (input.quantity > 0) {
-        await client.query(`INSERT INTO stock_movements(warehouse_id,supply_id,actor_id,delta,balance,reason)
-          VALUES ($1,$2,$3,$4,$4,'Existencia inicial')`, [warehouseId,supply.id,user.id,input.quantity]);
+        const { rows: [movement] } = await client.query<{ id: string }>(`INSERT INTO stock_movements
+          (warehouse_id,supply_id,actor_id,delta,balance,reason)
+          VALUES ($1,$2,$3,$4,$4,'Existencia inicial') RETURNING id`, [warehouseId,supply.id,user.id,input.quantity]);
+        movement_id = movement.id;
       }
-      return { ...supply, area_id: input.area_id, warehouse_id: warehouseId, minimum: input.minimum, quantity: input.quantity };
+      return { ...supply, area_id: input.area_id, warehouse_id: warehouseId, minimum: input.minimum, quantity: input.quantity, movement_id };
     });
   }
 
@@ -100,13 +111,17 @@ export class WarehouseController {
   @Get('stock/movements')
   movements(@Query() query: unknown) {
     const { area, warehouse, page, pageSize, q, ...range } = parse(areaQuery.extend({ warehouse: queryId, ...dateFields }), query);
-    return getPage(this.db, `SELECT m.id,m.warehouse_id,m.supply_id,m.delta,m.balance,m.reason,m.created_at,
-      w.area_id,a.name AS area_name,w.name AS warehouse_name,p.name AS supply_name,p.sku,coalesce(u.name,'Usuario eliminado') AS actor_name
-      FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id
-      JOIN areas a ON a.id=w.area_id JOIN supplies p ON p.id=m.supply_id LEFT JOIN users u ON u.id=m.actor_id
+    return getPage(this.db, `${movementSelect}
       WHERE ($1::int IS NULL OR w.area_id=$1) AND ($2::int IS NULL OR m.warehouse_id=$2)
         AND ${searchSql(3,'p.name','p.sku','m.reason')} AND ${dateSql('m.created_at',4)}`, 'm.created_at DESC,m.id DESC',
       [area ?? null,warehouse ?? null,normalizeSearch(q),...dateRange(range)], { page, pageSize });
+  }
+
+  @Get('stock/movements/:id')
+  @Roles('admin')
+  async movement(@Param('id') value: string) {
+    const [movement] = await this.db.rows(`${movementSelect} WHERE m.id=$1`, [parse(movementId, value)]);
+    return found(movement,'El movimiento');
   }
 
   @Post('stock/movements')

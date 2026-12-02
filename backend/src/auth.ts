@@ -161,10 +161,9 @@ export class AuthController {
 
   @Public()
   @Post('browser-session')
-  @HttpCode(200)
-  async openBrowserSession(@Req() request: Request, @Res({ passthrough: true }) response: Response, @Body('reload_guard') reloadGuard: unknown) {
+  async openBrowserSession(@Req() request: Request, @Res() response: Response, @Body('reload_guard') reloadGuard: unknown) {
     const hash = sessionHash(request.headers.cookie);
-    if (!hash) throw new UnauthorizedException('Inicia sesión.');
+    if (!hash) return response.status(204).end();
     const nextToken = reloadGuard === pageLogoutGuard(hash) ? randomBytes(32).toString('hex') : null;
     const nextHash = nextToken ? tokenHash(nextToken) : null;
     const user = await this.db.transaction(async client => {
@@ -179,10 +178,10 @@ export class AuthController {
     });
     if (user) {
       if (nextToken) response.cookie(SESSION_COOKIE,nextToken,cookieOptions);
-      return { ...user, logout_guard: pageLogoutGuard(nextHash ?? hash) };
+      return response.status(200).json({ ...user, logout_guard: pageLogoutGuard(nextHash ?? hash) });
     }
     response.clearCookie(SESSION_COOKIE,cookieOptions);
-    throw new UnauthorizedException('Inicia sesión.');
+    return response.status(204).end();
   }
 
   @Public()

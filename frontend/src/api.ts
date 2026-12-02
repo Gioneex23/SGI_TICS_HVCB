@@ -65,7 +65,7 @@ export interface Stock {
 }
 export interface Movement {
   id: string; warehouse_id: number; supply_id: number; delta: number; balance: number; reason: string;
-  created_at: string; area_id: number; area_name: string; warehouse_name: string; supply_name: string; sku: string; actor_name: string;
+  created_at: string; area_id: number; area_name: string; warehouse_name: string; supply_name: string; sku: string; unit: string; actor_name: string;
 }
 export interface Dashboard {
   total_assets: number; available: number; loaned: number; maintenance: number; retired: number;

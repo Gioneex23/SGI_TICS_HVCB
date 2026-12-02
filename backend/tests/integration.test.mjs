@@ -136,7 +136,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.match(validForm.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
   const formSession = validForm.headers.get('set-cookie').split(';')[0];
   const openBrowser = { method:'POST',body:{} };
-  await request('/auth/browser-session',{ ...openBrowser,session:null,status:401 });
+  await request('/auth/browser-session',{ ...openBrowser,session:null,status:204 });
   await request('/auth/me',{ session:formSession,status:401 });
   const opened = await request('/auth/browser-session',{ ...openBrowser,session:formSession });
   assert.equal(opened.data.id,me.id);
@@ -159,7 +159,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   await request('/auth/browser-session/depart',{ ...depart,session:reloadedSession });
   await request('/auth/logout',{ method:'POST',body:{ guard:opened.data.logout_guard },session:reloadedSession,status:204 });
   await request('/auth/me',{ session:reloadedSession });
-  const restoredSession = await request('/auth/browser-session',{ ...openBrowser,session:reloadedSession,status:401 });
+  const restoredSession = await request('/auth/browser-session',{ ...openBrowser,session:reloadedSession,status:204 });
   assert.match(restoredSession.cookie,/^hvc_session=;/);
   await request('/auth/me',{ session:reloadedSession,status:401 });
   const { data: { items: areas } } = await request('/areas');
@@ -478,6 +478,8 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.deepEqual(concurrent.map(result => result.status).sort(), [201,409]);
   const loanId = concurrent.find(result => result.status === 201).data.id;
   const received = (await request('/loans?area=' + owner.area_id)).data.items.find(item => item.id === loanId);
+  assert.deepEqual((await request('/loans/' + loanId)).data, received);
+  await request('/loans/' + loanId, { session:readerSession,status:403 });
   assert.deepEqual([received.area_id,received.borrower,received.issued_by_name],[owner.area_id,owner.name,tech.name]);
   assert.ok(!(await request('/loans?area=' + tic)).data.items.some(item => item.id === loanId));
   const { data: inventoryDuringLoan } = await request('/assets?q=QA-1');
@@ -494,6 +496,9 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   await patch(change, { status: 'resolved', detail: 'Cierre antes de comenzar' }, 409);
   await patch(change, { status: 'in_progress', detail: null }, 409);
   await post(`/loans/${loanId}/return`, { note: 'Entregado' });
+  const { data: returnedLoan } = await request('/loans/' + loanId);
+  assert.ok(returnedLoan.returned_at);
+  assert.equal(returnedLoan.return_note,'Entregado');
   await post(`/loans/${loanId}/return`, { note: null }, 409);
   await patch(change, { status: 'in_progress', detail: null });
   await post('/loans', loan, 409);
@@ -518,6 +523,11 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.deepEqual(movements.map(result => result.status).sort(), [201,409]);
   const { data: { items: ledger } } = await request('/stock/movements');
   assert.deepEqual(ledger.filter(row => row.supply_id === supply.id).map(row => row.balance), [0,2]);
+  const movementPath = '/stock/movements/' + movements.find(result => result.status === 201).data.id;
+  const { data: issuedSupply } = await request(movementPath);
+  assert.deepEqual([issuedSupply.delta,issuedSupply.unit,issuedSupply.actor_name],[-2,'unidad',me.name]);
+  await request(movementPath,{ session:readerSession,status:403 });
+  await request('/stock/movements/invalido',{ status:400 });
   const openingStock = { name:'Cable de apertura',unit:'caja',area_id:tic,minimum:4,quantity:9 };
   await post('/supplies',{ ...openingStock,warehouse_id:equipment },400);
   await post('/supplies',{ ...openingStock,area_id:ward.id },400);
@@ -528,11 +538,13 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const stored = (await request('/stock?q=apertura')).data.items[0];
   assert.deepEqual([stored.supply_id,stored.area_id,stored.minimum,stored.quantity],[stocked.id,tic,4,9]);
   const openingMovement = (await request('/stock/movements?q=apertura')).data.items[0];
+  assert.equal(stocked.movement_id,openingMovement.id);
   assert.deepEqual([openingMovement.delta,openingMovement.balance,openingMovement.reason],[9,9,'Existencia inicial']);
   assert.equal(openingMovement.area_name,areas.find(area => area.id === tic).name);
   const { data: secondWarehouse } = await post('/warehouses',{ area_id:tic,name:'Bodega adicional de suministro',kind:'supplies' });
   await post('/supplies',{ ...openingStock,name:'Sin bodega elegida' },400);
-  await post('/supplies',{ ...openingStock,name:'Suministro vacío',warehouse_id:secondWarehouse.id,quantity:0 });
+  const { data: emptySupply } = await post('/supplies',{ ...openingStock,name:'Suministro vacío',warehouse_id:secondWarehouse.id,quantity:0 });
+  assert.equal(emptySupply.movement_id,null);
   assert.equal((await request('/stock/movements?q=Suministro vacío')).data.total,0);
 
   for (const type of ['inventory','loans','tickets','costs','history','stock','movements']) {
@@ -619,10 +631,12 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
     brand:'Marca de prueba',model:'Modelo QA',type:'Escritorio',disk_size:'500 GB',ram:'8 GB',
     serial:'SERIE-FICHA-001',fixed_asset_code:'MSP-QA-001',funded_by:'Fondos propios',purchase_order:'ORD-QA',
     purchase_date:'2025-01-15',warranty_end:'2028-01-15',supplier:'Proveedor de prueba',
-    has_network_card:false,monitor_notes:'Observación del monitor',
+    equipment_condition:'Bueno',has_network_card:false,monitor_condition:'Intermedio',monitor_notes:'Observación del monitor',
   };
   const computerInput = { group:'computers',profile:computerProfile };
   await post('/assets/warehouse',{ ...computerInput,profile:{...computerProfile,serial:undefined} },400);
+  await post('/assets/warehouse',{ ...computerInput,profile:{...computerProfile,equipment_condition:undefined} },400);
+  await post('/assets/warehouse',{ ...computerInput,profile:{...computerProfile,monitor_condition:'Operativo'} },400);
   await post('/assets/warehouse',{ ...computerInput,area_id:scale.id },400);
   await request('/assets/warehouse',{ method:'POST',body:computerInput,session:readerSession,status:403 });
   const { data: computer } = await post('/assets/warehouse',computerInput);
@@ -631,6 +645,14 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.equal(computer.name,'Marca de prueba Modelo QA');
   const profilePath = '/assets/' + computer.id + '/computer-profile';
   assert.deepEqual((await request(profilePath)).data,computerProfile);
+  const { monitor_notes: _monitor, monitor_condition: _monitorCondition, ...computerCommon } = computerProfile;
+  const laptopProfile = { ...computerCommon, type:'Laptop', serial:'SERIE-LAPTOP-001', screen_size:'14 pulgadas',
+    integrated_keyboard_condition:'Bueno', touchpad_condition:'No tiene', battery_condition:'Intermedio', has_charger:false };
+  await post('/assets/warehouse',{ group:'computers',profile:{ ...laptopProfile,monitor_brand:'Marca externa' } },400);
+  await post('/assets/warehouse',{ group:'computers',profile:{ ...laptopProfile,network_card_condition:'Bueno' } },400);
+  await post('/assets/warehouse',{ group:'computers',profile:{ ...computerProfile,screen_size:'14 pulgadas' } },400);
+  const { data: laptop } = await post('/assets/warehouse',{ group:'computers',profile:laptopProfile });
+  assert.deepEqual((await request('/assets/'+laptop.id+'/computer-profile')).data,laptopProfile);
   await request(profilePath,{ session:readerSession,status:403 });
   const { data: storedComputer } = await request('/assets?stored=true&equipment_group=computers&q=SERIE-FICHA-001');
   assert.equal(storedComputer.items[0].has_computer_profile,true);
@@ -640,6 +662,7 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
     serial:'SERIE-RED-QA',fixed_asset_code:'MSP-RED-QA',department:'Área de prueba',notes:'Registro de prueba',
   };
   await post('/assets/warehouse',{ group:'network',profile:{...networkProfile,port_count:-1} },400);
+  await post('/assets/warehouse',{ group:'network',profile:{...networkProfile,equipment_condition:'Regular'} },400);
   const { data: network } = await post('/assets/warehouse',{ group:'network',profile:networkProfile });
   assert.deepEqual([network.category,network.warehouse_id,network.serial],['Red',equipment,networkProfile.serial]);
   const networkPath = '/assets/' + network.id + '/network-profile';
@@ -649,10 +672,11 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   assert.deepEqual(storedNetwork.items.map(item=>[item.id,item.has_network_profile,item.network_profile]),[[network.id,true,undefined]]);
 
   const surveillanceProfile = {
-    camera_count:12,operating_condition:'Operativo',output_type:'IP',
+    camera_count:12,operating_condition:'Intermedio',output_type:'IP',
     camera_brands:'Marca de prueba',camera_models:'Domo y bala',camera_locations:'Zona de prueba 1\nZona de prueba 2',
   };
   const surveillanceInput = { group:'surveillance',profile:surveillanceProfile };
+  await post('/assets/warehouse',{ ...surveillanceInput,profile:{...surveillanceProfile,operating_condition:'Operativo'} },400);
   await post('/assets/warehouse',{ ...surveillanceInput,profile:{...surveillanceProfile,camera_count:1.5} },400);
   await post('/assets/warehouse',{ ...surveillanceInput,
     profile:{...surveillanceProfile,has_recording:false,recording_brand:'Marca QA'} },400);
@@ -671,12 +695,13 @@ test('Operación del hospital sobre PostgreSQL', { timeout: 60000 }, async t => 
   const legacyNetwork = legacyAssets.items.find(item => item.tag === 'QA-BODEGA-RED');
   assert.equal(legacyNetwork.has_network_profile,false);
   await request('/assets/'+legacyNetwork.id+'/network-profile',{ status:404 });
-  const { disk_size: _disk, ram: _ram, has_network_card: _network, monitor_notes: _monitor, ...purchase } = computerProfile;
+  const { disk_size: _disk, ram: _ram, has_network_card: _network, ...purchase } = computerCommon;
   const printerProfile = {
     ...purchase,type:'Multifunción',serial:'SERIE-IMP-001',ink_type:'Tóner',equipment_condition:'Bueno',
   };
   const printerInput = { group:'printers',profile:printerProfile };
   await post('/assets/warehouse',{ ...printerInput,profile:{...printerProfile,ink_type:undefined} },400);
+  await post('/assets/warehouse',{ ...printerInput,profile:{...printerProfile,equipment_condition:'Regular'} },400);
   const { data: printer } = await post('/assets/warehouse',printerInput);
   assert.deepEqual([printer.category,printer.status,printer.warehouse_id],['Impresora','available',equipment]);
   const printerPath = '/assets/' + printer.id + '/printer-profile';
